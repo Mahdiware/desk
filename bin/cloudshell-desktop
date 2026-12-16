@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Copyright (c) 2026 Mohamed Abdifatah Jama (Mahdiware)
+# SPDX-License-Identifier: MIT
+#
+# Entry point. Resolve the project root (including through symlinks), load
+# libraries in dependency order, then hand arguments to the CLI.
+
+# shellcheck shell=bash
+# shellcheck disable=SC1091
+
+# Resolve BASH_SOURCE through any symlinks so the project root is reliable.
+_source="${BASH_SOURCE[0]}"
+while [[ -L "$_source" ]]; do
+    _dir="$(cd -P "$(dirname "$_source")" && pwd)"
+    _target="$(readlink "$_source")"
+    [[ "$_target" != /* ]] && _target="$_dir/$_target"
+    _source="$_target"
+done
+CSD_ROOT="$(cd -P "$(dirname "$_source")/.." && pwd)"
+export CSD_ROOT
+
+source "$CSD_ROOT/lib/core.sh"
+
+for _lib in \
+    logging common validation config platform downloads packages \
+    network process services desktops themes applications remote \
+    diagnostics commands management cli; do
+    # shellcheck disable=SC1090
+    source "$CSD_ROOT/lib/${_lib}.sh"
+done
+
+# The custom package command module is command-oriented, so it is loaded here
+# rather than through a provider registry.
+# shellcheck disable=SC1090
+source "$CSD_ROOT/modules/packages/custom-debs.sh"
+
+cli_main "$@"

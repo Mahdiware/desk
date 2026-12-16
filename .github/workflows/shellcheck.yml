@@ -1,0 +1,20 @@
+name: ShellCheck
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  shellcheck:
+    name: Static analysis
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ShellCheck
+        run: sudo apt-get update -qq && sudo apt-get install -y shellcheck
+      - name: Check all scripts
+        run: |
+          shellcheck -x install.sh uninstall.sh cloudshell-desktop.sh \
+            bin/cloudshell-desktop lib/*.sh modules/*/*.sh tests/*.sh

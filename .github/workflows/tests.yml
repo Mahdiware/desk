@@ -1,0 +1,20 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  tests:
+    name: Bash syntax and unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bash version
+        run: bash --version | head -1
+      - name: Run test suite
+        run: ./tests/run-tests.sh
+      - name: Verify entrypoint help
+        run: bash bin/cloudshell-desktop help >/dev/null

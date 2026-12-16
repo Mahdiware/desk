@@ -1,0 +1,30 @@
+# Local state, logs and downloaded artifacts
+*.log
+*.deb
+*.tar.gz
+*.sha256
+*.bak
+*.bak.*
+.DS_Store
+
+# Python bytecode from test helpers / XML operations
+__pycache__/
+*.py[cod]
+
+# Editor and IDE files
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+
+# Test and install temporary directories
+/tmp/
+tests/.tmp/
+
+# Never commit local user configuration or package manifests
+cloudshell-desktop.conf
+packages/*.conf
+
+# Keep .gitkeep files when needed
+!.gitkeep
