@@ -21,6 +21,7 @@ desktop_openbox_packages() {
         pulseaudio pulseaudio-utils
         greybird-gtk-theme
         iproute2 xdg-utils python3 python3-xlib
+        libxkbcommon-x11-0 libvulkan1 mesa-vulkan-drivers
     )
     local -a extra=()
     local value
