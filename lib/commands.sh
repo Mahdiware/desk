@@ -7,10 +7,10 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034
 
-if [[ -n "${CSD_COMMANDS_LOADED:-}" ]]; then return 0; fi
-CSD_COMMANDS_LOADED=1
+if [[ -n "${DESK_COMMANDS_LOADED:-}" ]]; then return 0; fi
+DESK_COMMANDS_LOADED=1
 
-: "${CSD_DO_START:=1}"
+: "${DESK_DO_START:=1}"
 
 session_start() { remote_dispatch start; }
 session_stop() { remote_dispatch stop; }
@@ -50,8 +50,8 @@ cmd_install() {
     done
 
     total=$(( 1 + ${#desktops[@]} + ${#remotes[@]} + ${#apps[@]} + 1 ))
-    (( CSD_DO_START )) && total=$(( total + 1 ))
-    CSD_LOG_TOTAL="$total"
+    (( DESK_DO_START )) && total=$(( total + 1 ))
+    DESK_LOG_TOTAL="$total"
 
     run_step "Refreshing package indexes" pkg_update || return $?
     for name in "${desktops[@]}"; do
@@ -65,36 +65,78 @@ cmd_install() {
     done
     run_step "Configuring desktops and launchers" configure_user_environment || return $?
 
-    if (( CSD_DO_START )); then
+    if (( DESK_DO_START )); then
         run_step "Starting desktop session" session_start || return $?
     fi
 
     pkg_clean
     progress_clear
-    printf '\nSetup completed. Detailed log: %s\n' "$CSD_LOG_FILE"
-    printf 'After an environment restart run: cloudshell-desktop start --port %s\n' "$(cfg_get PORT)"
+    printf '\nSetup completed. Detailed log: %s\n' "$DESK_LOG_FILE"
+    # All selected ports and the resolution are saved in the config file, so a
+    # plain `start` after an environment restart restores the same listeners.
+    printf 'After an environment restart run: desk start\n'
     return "$EX_OK"
 }
 
+# Show or change the configured VNC display geometry. Applying a change to a
+# live session requires recreating Xvfb, so the session is restarted; the
+# configured value is persisted before the restart.
+cmd_resolution() {
+    local value="${1:-}" backend active=0
+    if [[ -z "$value" ]]; then
+        printf 'Configured resolution: %s\n' "$(cfg_get RESOLUTION)"
+        backend="$(cfg_get REMOTE)"
+        if { [[ "$backend" == vnc || "$backend" == novnc ]]; } \
+            && vnc_common_session_active; then
+            printf 'Active resolution:     %s\n' "$(vnc_common_active_resolution)"
+        else
+            printf 'Active resolution:     none (no active VNC session)\n'
+        fi
+        return 0
+    fi
+    (( $# == 1 )) || { log_error "usage: resolution [WxH]"; return "$EX_USAGE"; }
+    if ! validate_resolution "$value"; then
+        log_error "invalid resolution: $value (expected WxH; width 640-7680, height 360-4320)"
+        return "$EX_CONFIG"
+    fi
+
+    backend="$(cfg_get REMOTE)"
+    if { [[ "$backend" == vnc || "$backend" == novnc ]]; } \
+        && vnc_common_session_active; then
+        active=1
+        log_info "restarting the active VNC session to apply resolution $value"
+        session_stop || return $?
+    fi
+    cfg_set RESOLUTION "$value" || return "$EX_CONFIG"
+    cfg_save || return "$EX_CONFIG"
+    log_success "resolution set to $value (persisted in $DESK_CONFIG_FILE)"
+    if (( active )); then
+        session_start || return $?
+    elif [[ "$backend" == selkies ]]; then
+        log_info "Selkies uses this resolution only when SELKIES_FIXED_RESOLUTION=true (currently $(cfg_get SELKIES_FIXED_RESOLUTION))"
+    fi
+    return 0
+}
+
 cmd_logs() {
-    printf '%s\n' "--- Setup log: $CSD_LOG_FILE ---"
-    service_tail_log "$CSD_LOG_FILE" 60
-    printf '\n%s\n' "--- Selkies session log: $CSD_STATE_DIR/selkies.log ---"
-    service_tail_log "$CSD_STATE_DIR/selkies.log" 80
-    printf '\n%s\n' "--- VNC session log: $CSD_STATE_DIR/vnc.log ---"
-    service_tail_log "$CSD_STATE_DIR/vnc.log" 80
+    printf '%s\n' "--- Setup log: $DESK_LOG_FILE ---"
+    service_tail_log "$DESK_LOG_FILE" 60
+    printf '\n%s\n' "--- Selkies session log: $DESK_STATE_DIR/selkies.log ---"
+    service_tail_log "$DESK_STATE_DIR/selkies.log" 80
+    printf '\n%s\n' "--- VNC session log: $DESK_STATE_DIR/vnc.log ---"
+    service_tail_log "$DESK_STATE_DIR/vnc.log" 80
 }
 
 cmd_version() {
-    printf '%s %s\n' "$CSD_APP_NAME" "$CSD_VERSION"
-    printf 'Author: %s\n' "$CSD_AUTHOR"
+    printf '%s %s\n' "$DESK_APP_NAME" "$DESK_VERSION"
+    printf 'Author: %s\n' "$DESK_AUTHOR"
     printf 'License: MIT\n'
-    printf 'Repository: %s\n' "$CSD_REPOSITORY_URL"
-    printf 'Location: %s\n' "$CSD_ROOT"
+    printf 'Repository: %s\n' "$DESK_REPOSITORY_URL"
+    printf 'Location: %s\n' "$DESK_ROOT"
 }
 
 cmd_update() {
-    local script="$CSD_ROOT/install.sh"
+    local script="$DESK_ROOT/install.sh"
     [[ -f "$script" ]] || {
         log_error "installer not found: $script"
         return "$EX_ERROR"
@@ -103,7 +145,7 @@ cmd_update() {
 }
 
 cmd_uninstall() {
-    local script="$CSD_ROOT/uninstall.sh"
+    local script="$DESK_ROOT/uninstall.sh"
     [[ -f "$script" ]] || {
         log_error "uninstaller not found: $script"
         return "$EX_ERROR"

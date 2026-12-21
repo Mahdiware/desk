@@ -27,8 +27,8 @@ unstub() {
 
 test_invalid_manifest_is_rejected() {
     cfg_load
-    private_dir "$CSD_PACKAGES_DIR"
-    local file="$CSD_PACKAGES_DIR/broken.conf"
+    private_dir "$DESK_PACKAGES_DIR"
+    local file="$DESK_PACKAGES_DIR/broken.conf"
     printf 'ID=demo\nSOURCE=url\nURL=https://example.com/a.deb\nBOGUS=1\n' >"$file"
     # shellcheck disable=SC2034
     local -A m=()
@@ -92,15 +92,15 @@ test_port_conflict_is_reported_not_stolen() {
     local pgid="$TEST_TMP/unrelated.pgid"
     printf '99999999\n' >"$pgid"
     assert_false port_available_for_session 6099 "$pgid" selkies
-    assert_contains "$CSD_PORT_CONFLICT_DETAIL" "unrelated process"
-    assert_contains "$CSD_PORT_CONFLICT_DETAIL" "4242"
+    assert_contains "$DESK_PORT_CONFLICT_DETAIL" "unrelated process"
+    assert_contains "$DESK_PORT_CONFLICT_DETAIL" "4242"
     unstub
 }
 
 test_config_migration_tolerates_missing_keys() {
     local file="$TEST_TMP/legacy.conf"
     printf 'PORT=6099\r\n' >"$file"
-    CSD_CONFIG_FILE="$file" cfg_load
+    DESK_CONFIG_FILE="$file" cfg_load
     assert_eq "6099" "$(cfg_get PORT)"
     assert_eq "30" "$(cfg_get FPS)"
     assert_eq "xfce" "$(cfg_get DESKTOP)"
@@ -109,28 +109,45 @@ test_config_migration_tolerates_missing_keys() {
 
 test_installer_rejects_unsafe_prefix() {
     local rc=0
-    CSD_PREFIX=/ bash "$CSD_ROOT/install.sh" --yes >/dev/null 2>&1 || rc=$?
+    DESK_PREFIX=/ bash "$DESK_ROOT/install.sh" --yes >/dev/null 2>&1 || rc=$?
     assert_ne "0" "$rc"
     rc=0
-    CSD_PREFIX="$HOME" bash "$CSD_ROOT/install.sh" --yes >/dev/null 2>&1 || rc=$?
+    DESK_PREFIX="$HOME" bash "$DESK_ROOT/install.sh" --yes >/dev/null 2>&1 || rc=$?
     assert_ne "0" "$rc"
 }
 
 test_installer_rollback_keeps_config() {
     local base="$TEST_TMP/installer" cfgdir prefix bindir
-    mkdir -p "$base/config/cloudshell-desktop" "$base/data" "$base/state"
-    cfgdir="$base/config/cloudshell-desktop"
-    prefix="$base/prefix/cloudshell-desktop"
+    mkdir -p "$base/config/desk" "$base/data" "$base/state"
+    cfgdir="$base/config/desk"
+    prefix="$base/prefix/desk"
     bindir="$base/bin"
-    printf 'KEEP-ME\n' >"$cfgdir/cloudshell-desktop.conf"
+    printf 'KEEP-ME\n' >"$cfgdir/desk.conf"
     stub_command tar 'exit 1'
     local rc=0
     env XDG_CONFIG_HOME="$base/config" XDG_DATA_HOME="$base/data" \
-        XDG_STATE_HOME="$base/state" CSD_PREFIX="$prefix" CSD_BIN_DIR="$bindir" \
-        bash "$CSD_ROOT/install.sh" --yes >/dev/null 2>&1 || rc=$?
+        XDG_STATE_HOME="$base/state" DESK_PREFIX="$prefix" DESK_BIN_DIR="$bindir" \
+        bash "$DESK_ROOT/install.sh" --yes >/dev/null 2>&1 || rc=$?
     unstub
     assert_ne "0" "$rc"
-    assert_eq "KEEP-ME" "$(cat "$cfgdir/cloudshell-desktop.conf")"
+    assert_eq "KEEP-ME" "$(cat "$cfgdir/desk.conf")"
+}
+
+test_installer_updates_from_installed_copy_by_downloading() {
+    local base="$TEST_TMP/self-update" prefix out guard_hits rc=0
+    mkdir -p "$base/bin"
+    prefix="$base/prefix/desk"
+    mkdir -p "$prefix"
+    cp "$DESK_ROOT/install.sh" "$prefix/install.sh"
+    stub_command curl 'exit 22'
+    out="$(TMPDIR="$TEST_TMP" DESK_PREFIX="$prefix" DESK_BIN_DIR="$base/bin" \
+        DESK_ARCHIVE_URL="https://example.com/source.tar.gz" \
+        bash "$prefix/install.sh" --update --yes 2>&1)" || rc=$?
+    unstub
+    assert_ne "0" "$rc"
+    assert_contains "$out" "Downloading source:"
+    guard_hits="$(printf '%s\n' "$out" | grep 'refusing to update from the installation directory' || true)"
+    assert_eq "" "$guard_hits"
 }
 
 run_tests "$0"

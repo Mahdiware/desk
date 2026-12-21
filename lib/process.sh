@@ -9,8 +9,8 @@
 
 # shellcheck shell=bash
 
-if [[ -n "${CSD_PROCESS_LOADED:-}" ]]; then return 0; fi
-CSD_PROCESS_LOADED=1
+if [[ -n "${DESK_PROCESS_LOADED:-}" ]]; then return 0; fi
+DESK_PROCESS_LOADED=1
 
 pgid_of_pid() {
     local pgid

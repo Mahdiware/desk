@@ -1,23 +1,23 @@
 # Restore the active desktop session's DISPLAY / XAUTHORITY / D-Bus address
 # when this launcher is started from outside the session (for example from
-# `cloudshell-desktop apps launch`). Values already set by the caller win.
+# `desk apps launch`). Values already set by the caller win.
 if [[ -z "${DISPLAY:-}" || -z "${XAUTHORITY:-}" || -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
-    for __csd_proc in /proc/[0-9]*; do
-        [[ -r "$__csd_proc/cmdline" ]] || continue
-        __csd_cmd="$(tr '\0' ' ' <"$__csd_proc/cmdline" 2>/dev/null || true)"
-        case "$__csd_cmd" in
+    for __desk_proc in /proc/[0-9]*; do
+        [[ -r "$__desk_proc/cmdline" ]] || continue
+        __desk_cmd="$(tr '\0' ' ' <"$__desk_proc/cmdline" 2>/dev/null || true)"
+        case "$__desk_cmd" in
             *xfce4-session*|*openbox-session*|*selkies\ session*|*Xvfb*|*x11vnc*) ;;
             *) continue ;;
         esac
-        [[ -r "$__csd_proc/environ" ]] || continue
-        while IFS= read -r -d '' __csd_item; do
-            case "$__csd_item" in
-                DISPLAY=*) [[ -n "${DISPLAY:-}" ]] || export DISPLAY="${__csd_item#DISPLAY=}" ;;
-                XAUTHORITY=*) [[ -n "${XAUTHORITY:-}" ]] || export XAUTHORITY="${__csd_item#XAUTHORITY=}" ;;
+        [[ -r "$__desk_proc/environ" ]] || continue
+        while IFS= read -r -d '' __desk_item; do
+            case "$__desk_item" in
+                DISPLAY=*) [[ -n "${DISPLAY:-}" ]] || export DISPLAY="${__desk_item#DISPLAY=}" ;;
+                XAUTHORITY=*) [[ -n "${XAUTHORITY:-}" ]] || export XAUTHORITY="${__desk_item#XAUTHORITY=}" ;;
                 DBUS_SESSION_BUS_ADDRESS=*) [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]] || \
-                    export DBUS_SESSION_BUS_ADDRESS="${__csd_item#DBUS_SESSION_BUS_ADDRESS=}" ;;
+                    export DBUS_SESSION_BUS_ADDRESS="${__desk_item#DBUS_SESSION_BUS_ADDRESS=}" ;;
             esac
-        done <"$__csd_proc/environ"
+        done <"$__desk_proc/environ"
         [[ -n "${DISPLAY:-}" && -n "${XAUTHORITY:-}" && -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]] && break
     done
 fi

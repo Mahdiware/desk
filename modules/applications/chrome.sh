@@ -48,7 +48,7 @@ app_chrome_install() {
 }
 
 app_chrome_configure() {
-    local bin="$CSD_USER_HOME/.local/bin/chrome"
+    local bin="$DESK_USER_HOME/.local/bin/chrome"
     local real
     real="$(command -v google-chrome-stable || true)"
     [[ -n "$real" ]] || {
@@ -57,8 +57,8 @@ app_chrome_configure() {
     }
     app_write_wrapper "chrome" "$real" "--disable-dev-shm-usage"
     app_rewrite_desktop_entries '*google*chrome*.desktop' "$bin" \
-        "$CSD_USER_HOME/.local/share/applications" 0
+        "$DESK_USER_HOME/.local/share/applications" 0
     app_rewrite_desktop_entries 'google-chrome*.desktop' "$bin" \
-        "$CSD_USER_HOME/.local/share/applications" 0
+        "$DESK_USER_HOME/.local/share/applications" 0
     app_write_bashrc_block
 }

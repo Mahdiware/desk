@@ -8,9 +8,9 @@
 # shellcheck shell=bash
 
 readonly SELKIES_REPO="selkies-project/selkies"
-readonly SELKIES_PGID_FILE="$CSD_STATE_DIR/selkies.pgid"
-readonly SELKIES_LOG_FILE="$CSD_STATE_DIR/selkies.log"
-readonly SELKIES_PASSWORD_FILE="$CSD_STATE_DIR/selkies-password"
+readonly SELKIES_PGID_FILE="$DESK_STATE_DIR/selkies.pgid"
+readonly SELKIES_LOG_FILE="$DESK_STATE_DIR/selkies.log"
+readonly SELKIES_PASSWORD_FILE="$DESK_STATE_DIR/selkies-password"
 
 remote_selkies_description() {
     printf 'Browser-based desktop streaming (Cloud Shell Web Preview compatible)\n'
@@ -36,16 +36,16 @@ remote_selkies_install() {
         return "$EX_DOWNLOAD"
     fi
     read_release_meta "$meta" || return "$EX_DOWNLOAD"
-    tag="$CSD_RELEASE_TAG" asset="$CSD_RELEASE_ASSET" url="$CSD_RELEASE_URL"
-    digest="$CSD_RELEASE_DIGEST"
+    tag="$DESK_RELEASE_TAG" asset="$DESK_RELEASE_ASSET" url="$DESK_RELEASE_URL"
+    digest="$DESK_RELEASE_DIGEST"
 
     app_deb_tmp_dir >/dev/null || return "$EX_DOWNLOAD"
     deb="$(app_deb_tmp_file "$asset")"
     http_get "$url" "$deb" || return "$EX_DOWNLOAD"
 
-    if [[ -n "$CSD_RELEASE_SUMS_URL" ]]; then
+    if [[ -n "$DESK_RELEASE_SUMS_URL" ]]; then
         sums="$(app_tmp_file selkies-SHA256SUMS)"
-        http_get "$CSD_RELEASE_SUMS_URL" "$sums" || return "$EX_DOWNLOAD"
+        http_get "$DESK_RELEASE_SUMS_URL" "$sums" || return "$EX_DOWNLOAD"
     fi
     if ! verify_download "$deb" "$digest" "$sums" "$asset" "Selkies $tag"; then
         return "$EX_DOWNLOAD"
@@ -103,7 +103,7 @@ remote_selkies_validate_config() {
 selkies_ensure_password() {
     if [[ "$(cfg_get SELKIES_AUTH)" != "basic" ]]; then return 0; fi
     if [[ ! -s "$SELKIES_PASSWORD_FILE" ]]; then
-        private_dir "$CSD_STATE_DIR"
+        private_dir "$DESK_STATE_DIR"
         if command -v openssl >/dev/null 2>&1; then
             openssl rand -hex 24 >"$SELKIES_PASSWORD_FILE"
         else
@@ -114,7 +114,7 @@ selkies_ensure_password() {
 }
 
 # Build the environment array passed to `selkies session`. Kept as a pure
-# helper (reads CSD_CFG only) so tests can verify FPS/bitrate/encoder/resolution
+# helper (reads DESK_CFG only) so tests can verify FPS/bitrate/encoder/resolution
 # enforcement without starting a real session.
 # Usage: selkies_env_args OUT_ARRAY
 selkies_env_args() {
@@ -188,7 +188,7 @@ remote_selkies_start() {
     user="$(id -un)"
 
     if ! port_available_for_session "$port" "$SELKIES_PGID_FILE" "selkies"; then
-        log_error "cannot start on port $port; see: cloudshell-desktop logs"
+        log_error "cannot start on port $port; see: desk logs"
         return "$EX_SERVICE"
     fi
 
@@ -263,10 +263,18 @@ remote_selkies_status() {
     port="$(cfg_get PORT)"
     service_status "$SELKIES_PGID_FILE" "selkies" || return 1
     code="$(http_status "$port")"
-    printf 'Port:          %s\n' "$port"
-    printf 'HTTP status:   %s\n' "$code"
+    printf 'Desktop:        %s\n' "$(cfg_get DESKTOP)"
+    printf 'Remote mode:    Selkies\n'
+    printf 'Port:           %s\n' "$port"
+    printf 'HTTP status:    %s\n' "$code"
+    printf 'Resolution:     %s (fixed: %s)\n' "$(cfg_get RESOLUTION)" \
+        "$(cfg_get SELKIES_FIXED_RESOLUTION)"
+    printf 'Authentication: %s\n' "$(cfg_get SELKIES_AUTH)"
+    printf 'OpenCode:       %s\n' "$(app_installed_label opencode)"
     printf 'URL:           %s\n' "$(preview_url "$port")"
-    [[ "$code" != "000" ]]
+    # Selkies forks its actual server into a child group; verify the real
+    # listener and HTTP response rather than requiring the recorded PGID.
+    [[ "$code" != "000" ]] && port_in_use "$port"
 }
 
 remote_selkies_url() {

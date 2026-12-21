@@ -2,32 +2,35 @@
 
 ## Layout and dependency order
 
-`bin/cloudshell-desktop` resolves the project root through symlinks, then
+`bin/desk` resolves the project root through symlinks, then
 sources libraries in this order:
 
 ```
-core → logging → common → validation → config → platform → downloads →
-packages → network → process → services → desktops → themes → applications →
-remote → diagnostics → commands → management → cli
+core (loads compat-env) → logging → common → validation → config → platform →
+downloads → packages → network → process → services → desktops → themes →
+applications → vnc-common → remote → diagnostics → commands → migration →
+management → cli
 ```
 
 `modules/packages/custom-debs.sh` is loaded by the entrypoint because it
-implements CLI subcommands rather than a provider interface.
+implements CLI subcommands rather than a provider interface. `compat-env.sh`
+is sourced by `core.sh` before any defaults are set so legacy `CSD_*`
+environment variables can be mapped to their `DESK_*` names.
 
 Load order matters: later libraries may call earlier ones, never the reverse.
 `diagnostics` and `commands` may call all registries. Keep new dependencies
 pointing "downwards" in this list to avoid circular imports.
 
-Each library has a `CSD_*_LOADED` guard so sourcing twice is harmless.
+Each library has a `DESK_*_LOADED` guard so sourcing twice is harmless.
 
 ## Global state conventions
 
-- `CSD_*` constants and paths: `lib/core.sh`.
+- `DESK_*` constants and paths: `lib/core.sh`.
 - `P_*`: detected platform facts (`lib/platform.sh`).
-- `CSD_CFG` associative array and `CSD_KNOWN_KEYS`: configuration.
+- `DESK_CFG` associative array and `DESK_KNOWN_KEYS`: configuration.
 - `EX_*`: exit codes (`lib/core.sh`).
-- Provider lists: `CSD_DESKTOP_IDS`, `CSD_REMOTE_IDS`, `CSD_APP_IDS`,
-  `CSD_THEME_IDS`.
+- Provider lists: `DESK_DESKTOP_IDS`, `DESK_REMOTE_IDS`, `DESK_APP_IDS`,
+  `DESK_THEME_IDS`.
 
 Avoid scattering new globals through modules. If a value is needed by more
 than one module, put it in config or platform detection.
@@ -68,7 +71,7 @@ may contain hyphens; function names use underscores.
 | OS / arch / container detection | `lib/platform.sh` |
 | HTTPS + GitHub API | `http_get`, `github_api_get`, `github_select_asset` |
 | checksum | `verify_download` |
-| privilege + APT | `csd_sudo`, `pkg_install`, `pkg_install_deb` |
+| privilege + APT | `desk_sudo`, `pkg_install`, `pkg_install_deb` |
 | ports | `port_in_use`, `port_available_for_session`, `wait_port_ready` |
 | process groups | `service_launch`, `service_stop`, `service_status` |
 
@@ -103,9 +106,9 @@ in the appropriate library, and update `usage()`. Return an `EX_*` code.
 ## Release checklist
 
 - `make check test` passes locally.
-- The authoritative repository is `Mahdiware/cloudshell-desktop`
-  (`https://github.com/Mahdiware/cloudshell-desktop`). Do not introduce
-  placeholders; override `CSD_REPOSITORY` only for forks during local tests.
+- The authoritative repository is `Mahdiware/desk`
+  (`https://github.com/Mahdiware/desk`). Do not introduce
+  placeholders; override `DESK_REPOSITORY` only for forks during local tests.
 - Update `CHANGELOG.md` and version constants.
 - Do not claim CI passed until workflows have actually run on the published
   repository.

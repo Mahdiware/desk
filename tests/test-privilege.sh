@@ -37,7 +37,7 @@ EOF
 }
 
 test_root_and_normal_user_detection() {
-    CSD_PRIV_MODE=""
+    DESK_PRIV_MODE=""
     if (( EUID == 0 )); then
         assert_eq "direct" "$(priv_init)"
         assert_contains "$(priv_describe)" "root"
@@ -48,7 +48,7 @@ test_root_and_normal_user_detection() {
         PATH="$dir:$PATH"
         assert_eq "sudo-n" "$(priv_init)"
         PATH="${PATH#"$dir":}"
-        CSD_PRIV_MODE=""
+        DESK_PRIV_MODE=""
     fi
 }
 
@@ -56,11 +56,11 @@ test_passwordless_sudo() {
     local dir
     dir="$(make_fake_sudo yes)"
     PATH="$dir:$PATH"
-    CSD_PRIV_MODE=""
+    DESK_PRIV_MODE=""
     assert_eq "sudo-n" "$(priv_init)"
     assert_contains "$(priv_describe)" "passwordless"
     assert_true priv_available
-    assert_eq "hello" "$(csd_sudo echo hello)"
+    assert_eq "hello" "$(desk_sudo echo hello)"
     assert_contains "$(cat "$dir/calls")" "-n echo hello"
     PATH="${PATH#"$dir":}"
 }
@@ -69,27 +69,27 @@ test_no_sudo_noninteractive() {
     local dir
     dir="$(make_fake_sudo no)"
     PATH="$dir:$PATH"
-    CSD_NONINTERACTIVE=1
-    CSD_PRIV_MODE=""
+    DESK_NONINTERACTIVE=1
+    DESK_PRIV_MODE=""
     assert_eq "none" "$(priv_init)"
     assert_false priv_available
     local rc=0
     require_privileges >/dev/null 2>&1 || rc=$?
     assert_eq "$EX_PRIVILEGE" "$rc"
     PATH="${PATH#"$dir":}"
-    CSD_NONINTERACTIVE=1
+    DESK_NONINTERACTIVE=1
 }
 
 test_interactive_sudo_fallback() {
     local dir
     dir="$(make_fake_sudo no)"
     PATH="$dir:$PATH"
-    CSD_NONINTERACTIVE=0
-    CSD_PRIV_MODE=""
+    DESK_NONINTERACTIVE=0
+    DESK_PRIV_MODE=""
     assert_eq "sudo" "$(priv_init)"
-    assert_eq "ok" "$(csd_sudo echo ok)"
+    assert_eq "ok" "$(desk_sudo echo ok)"
     PATH="${PATH#"$dir":}"
-    CSD_NONINTERACTIVE=1
+    DESK_NONINTERACTIVE=1
 }
 
 test_apt_uses_privilege_abstraction() {
@@ -97,7 +97,7 @@ test_apt_uses_privilege_abstraction() {
     sdir="$(make_fake_sudo yes)"
     adir="$(make_fake_apt yes)"
     PATH="$sdir:$adir:$PATH"
-    CSD_PRIV_MODE=""
+    DESK_PRIV_MODE=""
     priv_init >/dev/null
     assert_true pkg_install demo-package
     assert_contains "$(cat "$adir/calls")" "install -y --no-install-recommends -- demo-package"
@@ -110,7 +110,7 @@ test_ordinary_work_does_not_elevate() {
     local sdir
     sdir="$(make_fake_sudo yes)"
     PATH="$sdir:$PATH"
-    CSD_PRIV_MODE=""
+    DESK_PRIV_MODE=""
     priv_init >/dev/null
     : >"$sdir/calls"
     app_deb_tmp_dir >/dev/null

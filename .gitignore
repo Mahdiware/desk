@@ -23,6 +23,7 @@ __pycache__/
 tests/.tmp/
 
 # Never commit local user configuration or package manifests
+desk.conf
 cloudshell-desktop.conf
 packages/*.conf
 

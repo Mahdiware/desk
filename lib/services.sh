@@ -9,8 +9,8 @@
 
 # shellcheck shell=bash
 
-if [[ -n "${CSD_SERVICES_LOADED:-}" ]]; then return 0; fi
-CSD_SERVICES_LOADED=1
+if [[ -n "${DESK_SERVICES_LOADED:-}" ]]; then return 0; fi
+DESK_SERVICES_LOADED=1
 
 # Usage: service_launch PGID_FILE LOG_FILE MATCH_PATTERN COMMAND...
 service_launch() {

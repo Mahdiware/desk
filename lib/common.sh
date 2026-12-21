@@ -6,8 +6,8 @@
 
 # shellcheck shell=bash
 
-if [[ -n "${CSD_COMMON_LOADED:-}" ]]; then return 0; fi
-CSD_COMMON_LOADED=1
+if [[ -n "${DESK_COMMON_LOADED:-}" ]]; then return 0; fi
+DESK_COMMON_LOADED=1
 
 # True for the common affirmative spellings used in config files and CLI flags.
 is_true() {
@@ -27,9 +27,9 @@ csv_to_array() {
     # visible variable of that name, so a caller passing `items` as the output
     # array would otherwise write into this local instead (and see an empty
     # array). Use a deliberately private name.
-    local -a __csd_csv_parts=()
-    IFS=',' read -r -a __csd_csv_parts <<<"$list"
-    for item in "${__csd_csv_parts[@]:-}"; do
+    local -a __desk_csv_parts=()
+    IFS=',' read -r -a __desk_csv_parts <<<"$list"
+    for item in "${__desk_csv_parts[@]:-}"; do
         item="${item## }"
         item="${item%% }"
         [[ -n "$item" ]] && out+=("$item")
@@ -87,25 +87,25 @@ require_commands() {
 # Create a private temporary directory and register its cleanup on EXIT.
 # Every directory ever created is tracked, so repeated calls cannot leave an
 # earlier directory behind when the global is reassigned.
-declare -ga CSD_TMP_DIRS=()
+declare -ga DESK_TMP_DIRS=()
 make_temp_dir() {
     local dir
-    dir="$(mktemp -d "${TMPDIR:-/tmp}/cloudshell-desktop.XXXXXXXX")"
+    dir="$(mktemp -d "${TMPDIR:-/tmp}/desk.XXXXXXXX")"
     chmod 700 "$dir"
-    if (( ${#CSD_TMP_DIRS[@]} == 0 )); then
-        csd_register_cleanup "_csd_remove_temp_dirs"
+    if (( ${#DESK_TMP_DIRS[@]} == 0 )); then
+        desk_register_cleanup "_desk_remove_temp_dirs"
     fi
-    CSD_TMP_DIRS+=("$dir")
+    DESK_TMP_DIRS+=("$dir")
     # shellcheck disable=SC2034  # consumed by app_tmp_file in applications.sh
-    CSD_TMP_DIR="$dir"
+    DESK_TMP_DIR="$dir"
     printf '%s\n' "$dir"
 }
 
-_csd_remove_temp_dirs() {
+_desk_remove_temp_dirs() {
     local dir
-    for dir in "${CSD_TMP_DIRS[@]:-}"; do
+    for dir in "${DESK_TMP_DIRS[@]:-}"; do
         # Only remove directories this process created with our own prefix.
-        if [[ -n "$dir" && -d "$dir" && "$dir" == */cloudshell-desktop.* && "$dir" != "${TMPDIR:-/tmp}" ]]; then
+        if [[ -n "$dir" && -d "$dir" && "$dir" == */desk.* && "$dir" != "${TMPDIR:-/tmp}" ]]; then
             rm -rf -- "$dir" || true
         fi
     done

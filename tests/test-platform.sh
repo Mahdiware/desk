@@ -10,7 +10,7 @@ source "$(dirname "$0")/helpers.sh"
 write_os_release() {
     printf 'ID=%s\nVERSION_ID="%s"\nVERSION_CODENAME=%s\nPRETTY_NAME="Test %s"\n' \
         "$1" "$2" "$3" "$1" >"$TEST_TMP/os-release"
-    CSD_OS_RELEASE="$TEST_TMP/os-release"
+    DESK_OS_RELEASE="$TEST_TMP/os-release"
 }
 
 test_detect_os_variants() {
@@ -33,13 +33,13 @@ test_detect_os_variants() {
 }
 
 test_arch_detection() {
-    CSD_ARCH_OVERRIDE=arm64
+    DESK_ARCH_OVERRIDE=arm64
     detect_arch
     assert_eq "arm64" "$P_ARCH"
-    CSD_ARCH_OVERRIDE=amd64
+    DESK_ARCH_OVERRIDE=amd64
     detect_arch
     assert_eq "amd64" "$P_ARCH"
-    unset CSD_ARCH_OVERRIDE
+    unset DESK_ARCH_OVERRIDE
 }
 
 test_environment_detection() {
@@ -57,27 +57,27 @@ test_environment_detection() {
     detect_cloud_shell
     assert_eq "0" "$P_CLOUD_SHELL"
 
-    CSD_SYSTEMD_OVERRIDE=0
+    DESK_SYSTEMD_OVERRIDE=0
     detect_systemd
     assert_eq "0" "$P_SYSTEMD"
-    CSD_SYSTEMD_OVERRIDE=true
+    DESK_SYSTEMD_OVERRIDE=true
     detect_systemd
     assert_eq "1" "$P_SYSTEMD"
-    unset CSD_SYSTEMD_OVERRIDE
+    unset DESK_SYSTEMD_OVERRIDE
 }
 
 test_resource_detection() {
     printf 'MemTotal:        2048000 kB\nMemFree:          1000000 kB\n' >"$TEST_TMP/meminfo"
-    CSD_MEMINFO="$TEST_TMP/meminfo"
+    DESK_MEMINFO="$TEST_TMP/meminfo"
     detect_resources
     assert_eq "2048000" "$P_MEM_TOTAL_KB"
     assert_eq "2000 MB" "$(human_mb "$P_MEM_TOTAL_KB")"
-    unset CSD_MEMINFO
+    unset DESK_MEMINFO
 }
 
 test_platform_check_with_fake_os() {
     write_os_release ubuntu 24.04 noble
-    CSD_ARCH_OVERRIDE=amd64
+    DESK_ARCH_OVERRIDE=amd64
     P_PLATFORM_DETECTED=0
     if command -v apt-get >/dev/null 2>&1; then
         assert_true platform_check

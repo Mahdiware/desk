@@ -13,8 +13,8 @@ theme_greybird_dark_description() {
 
 theme_greybird_dark_apply() {
     local icon_theme="elementary-xfce-dark"
-    local gtk_dir="$CSD_USER_HOME/.config/gtk-3.0"
-    local xfconf_dir="$CSD_USER_HOME/.config/xfce4/xfconf/xfce-perchannel-xml"
+    local gtk_dir="$DESK_USER_HOME/.config/gtk-3.0"
+    local xfconf_dir="$DESK_USER_HOME/.config/xfce4/xfconf/xfce-perchannel-xml"
 
     [[ -d /usr/share/icons/elementary-xfce-dark ]] || icon_theme="elementary-xfce"
     [[ -d "/usr/share/icons/$icon_theme" ]] || icon_theme="Adwaita"
@@ -30,7 +30,7 @@ gtk-font-name=DejaVu Sans 10
 gtk-cursor-theme-name=Adwaita
 EOF
 
-    cat >"$CSD_USER_HOME/.gtkrc-2.0" <<EOF
+    cat >"$DESK_USER_HOME/.gtkrc-2.0" <<EOF
 include "/usr/share/themes/Greybird-dark/gtk-2.0/gtkrc"
 gtk-theme-name="Greybird-dark"
 gtk-icon-theme-name="$icon_theme"

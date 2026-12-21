@@ -16,5 +16,5 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y shellcheck
       - name: Check all scripts
         run: |
-          shellcheck -x install.sh uninstall.sh cloudshell-desktop.sh \
-            bin/cloudshell-desktop lib/*.sh modules/*/*.sh tests/*.sh
+          shellcheck -x install.sh uninstall.sh \
+            bin/desk lib/*.sh modules/*/*.sh tests/*.sh

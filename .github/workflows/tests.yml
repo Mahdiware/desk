@@ -17,4 +17,4 @@ jobs:
       - name: Run test suite
         run: ./tests/run-tests.sh
       - name: Verify entrypoint help
-        run: bash bin/cloudshell-desktop help >/dev/null
+        run: bash bin/desk help >/dev/null

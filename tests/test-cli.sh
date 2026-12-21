@@ -6,7 +6,7 @@ set -Eeuo pipefail
 # shellcheck disable=SC1091
 source "$(dirname "$0")/helpers.sh"
 
-CLI="$CSD_ROOT/bin/cloudshell-desktop"
+CLI="$DESK_ROOT/bin/desk"
 
 test_version_and_help() {
     local out
@@ -41,7 +41,7 @@ test_config_commands() {
     assert_contains "$("$CLI" config show)" "PORT=6137"
     assert_contains "$("$CLI" --port 6140 config show)" "PORT=6140"
     assert_contains "$("$CLI" --preset low-bandwidth config show)" "FPS=12"
-    rm -f "$CSD_CONFIG_FILE"
+    rm -f "$DESK_CONFIG_FILE"
 }
 
 test_package_commands() {
@@ -51,11 +51,18 @@ test_package_commands() {
     assert_contains "$("$CLI" package list)" "demo"
     assert_contains "$("$CLI" package show demo)" "https://example.com/demo_amd64.deb"
     "$CLI" package remove demo >/dev/null
-    assert_eq "absent" "$([[ -f "$CSD_PACKAGES_DIR/demo.conf" ]] && printf present || printf absent)"
+    assert_eq "absent" "$([[ -f "$DESK_PACKAGES_DIR/demo.conf" ]] && printf present || printf absent)"
 }
 
-test_shim_forwards() {
-    assert_contains "$(bash "$CSD_ROOT/cloudshell-desktop.sh" version)" "Cloud Shell Desktop"
+test_entrypoint_from_other_directories() {
+    assert_contains "$(cd / && "$CLI" version)" "Desk"
+    assert_contains "$(cd "$TEST_TMP" && "$CLI" version)" "Desk"
+}
+
+test_entrypoint_through_symlink() {
+    local link="$TEST_TMP/desk-link"
+    ln -s "$CLI" "$link"
+    assert_contains "$("$link" version)" "Location:"
 }
 
 run_tests "$0"

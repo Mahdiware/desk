@@ -9,19 +9,19 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034
 
-if [[ -n "${CSD_MANAGEMENT_LOADED:-}" ]]; then return 0; fi
-CSD_MANAGEMENT_LOADED=1
+if [[ -n "${DESK_MANAGEMENT_LOADED:-}" ]]; then return 0; fi
+DESK_MANAGEMENT_LOADED=1
 
 # ---------------------------------------------------------------------------
 # backup / restore
 # ---------------------------------------------------------------------------
 
-csd_default_backup_path() {
-    printf '%s/backup-%s.tar.gz\n' "$CSD_STATE_DIR" "$(date -u '+%Y%m%dT%H%M%SZ')"
+desk_default_backup_path() {
+    printf '%s/backup-%s.tar.gz\n' "$DESK_STATE_DIR" "$(date -u '+%Y%m%dT%H%M%SZ')"
 }
 
-_csd_cleanup_backup_stage() {
-    [[ -n "${CSD_BACKUP_STAGE:-}" && -d "$CSD_BACKUP_STAGE" ]] && rm -rf -- "$CSD_BACKUP_STAGE"
+_desk_cleanup_backup_stage() {
+    [[ -n "${DESK_BACKUP_STAGE:-}" && -d "$DESK_BACKUP_STAGE" ]] && rm -rf -- "$DESK_BACKUP_STAGE"
     return 0
 }
 
@@ -36,27 +36,27 @@ cmd_backup() {
             *) log_error "unknown backup option: $1"; return "$EX_USAGE" ;;
         esac
     done
-    [[ -n "$archive" ]] || archive="$(csd_default_backup_path)"
+    [[ -n "$archive" ]] || archive="$(desk_default_backup_path)"
     if [[ -e "$archive" ]] && (( ! force )); then
         log_error "archive already exists: $archive (use --force to replace)"
         return "$EX_ERROR"
     fi
     private_dir "${archive%/*}"
-    stage="$(mktemp -d "${TMPDIR:-/tmp}/csd-backup.XXXXXXXX")"
-    CSD_BACKUP_STAGE="$stage"
-    csd_register_cleanup "_csd_cleanup_backup_stage"
+    stage="$(mktemp -d "${TMPDIR:-/tmp}/desk-backup.XXXXXXXX")"
+    DESK_BACKUP_STAGE="$stage"
+    desk_register_cleanup "_desk_cleanup_backup_stage"
     mkdir -p "$stage/config" "$stage/state"
-    if [[ -d "$CSD_CONFIG_DIR" ]]; then
-        cp -a "$CSD_CONFIG_DIR/." "$stage/config/" 2>/dev/null || true
+    if [[ -d "$DESK_CONFIG_DIR" ]]; then
+        cp -a "$DESK_CONFIG_DIR/." "$stage/config/" 2>/dev/null || true
     fi
     # An explicit --config file may live outside the XDG config directory.
-    if [[ -f "$CSD_CONFIG_FILE" && "$CSD_CONFIG_FILE" != "$CSD_CONFIG_DIR/"* ]]; then
-        cp -a "$CSD_CONFIG_FILE" "$stage/config/cloudshell-desktop.conf"
+    if [[ -f "$DESK_CONFIG_FILE" && "$DESK_CONFIG_FILE" != "$DESK_CONFIG_DIR/"* ]]; then
+        cp -a "$DESK_CONFIG_FILE" "$stage/config/desk.conf"
     fi
-    if [[ -d "$CSD_STATE_DIR" ]]; then
+    if [[ -d "$DESK_STATE_DIR" ]]; then
         while IFS= read -r -d '' f; do
             cp -a "$f" "$stage/state/"
-        done < <(find "$CSD_STATE_DIR" -maxdepth 1 -type f ! -name '*.log' -print0 2>/dev/null)
+        done < <(find "$DESK_STATE_DIR" -maxdepth 1 -type f ! -name '*.log' -print0 2>/dev/null)
     fi
     tmp="$(mktemp "${archive}.XXXXXX")"
     if ! tar -czf "$tmp" -C "$stage" config state; then
@@ -74,7 +74,7 @@ cmd_backup() {
 }
 
 # Reject archives with traversal, absolute paths, devices or symlinks.
-csd_archive_safe() {
+desk_archive_safe() {
     local archive="$1" entry
     while IFS= read -r entry; do
         [[ -n "$entry" ]] || continue
@@ -112,17 +112,17 @@ cmd_restore() {
     done
     [[ -n "$archive" && -f "$archive" ]] || {
         log_error "archive not found: ${archive:-<none>}"; return "$EX_USAGE"; }
-    csd_archive_safe "$archive" || return "$EX_CONFIG"
+    desk_archive_safe "$archive" || return "$EX_CONFIG"
 
-    stage="$(mktemp -d "${TMPDIR:-/tmp}/csd-restore.XXXXXXXX")"
+    stage="$(mktemp -d "${TMPDIR:-/tmp}/desk-restore.XXXXXXXX")"
     if ! tar -xzf "$archive" -C "$stage" >/dev/null 2>&1; then
         rm -rf -- "$stage"; log_error "could not extract archive"; return "$EX_CONFIG"
     fi
     # Validate the archived config before touching the live one.
-    if [[ -f "$stage/config/cloudshell-desktop.conf" ]]; then
+    if [[ -f "$stage/config/desk.conf" ]]; then
         local -A parsed=()
         config_init_keys
-        if ! cfg_parse_file "$stage/config/cloudshell-desktop.conf" parsed; then
+        if ! cfg_parse_file "$stage/config/desk.conf" parsed; then
             rm -rf -- "$stage"; log_error "archived configuration is invalid; nothing restored"
             return "$EX_CONFIG"
         fi
@@ -142,24 +142,24 @@ cmd_restore() {
     fi
 
     backup_ts="$(date -u '+%Y%m%dT%H%M%SZ')"
-    if [[ -f "$stage/config/cloudshell-desktop.conf" ]]; then
-        private_dir "$CSD_CONFIG_DIR"
-        if [[ -f "$CSD_CONFIG_FILE" ]]; then
-            cp -p "$CSD_CONFIG_FILE" "${CSD_CONFIG_FILE}.pre-restore.${backup_ts}"
+    if [[ -f "$stage/config/desk.conf" ]]; then
+        private_dir "$DESK_CONFIG_DIR"
+        if [[ -f "$DESK_CONFIG_FILE" ]]; then
+            cp -p "$DESK_CONFIG_FILE" "${DESK_CONFIG_FILE}.pre-restore.${backup_ts}"
         fi
-        cp -a "$stage/config/." "$CSD_CONFIG_DIR/"
-        if [[ "$CSD_CONFIG_FILE" != "$CSD_CONFIG_DIR/"* && -f "$stage/config/cloudshell-desktop.conf" ]]; then
-            cp -a "$stage/config/cloudshell-desktop.conf" "$CSD_CONFIG_FILE"
+        cp -a "$stage/config/." "$DESK_CONFIG_DIR/"
+        if [[ "$DESK_CONFIG_FILE" != "$DESK_CONFIG_DIR/"* && -f "$stage/config/desk.conf" ]]; then
+            cp -a "$stage/config/desk.conf" "$DESK_CONFIG_FILE"
         fi
-        chmod 600 "$CSD_CONFIG_FILE"
+        chmod 600 "$DESK_CONFIG_FILE"
     fi
     if [[ -d "$stage/state" ]]; then
-        private_dir "$CSD_STATE_DIR"
-        cp -a "$stage/state/." "$CSD_STATE_DIR/"
+        private_dir "$DESK_STATE_DIR"
+        cp -a "$stage/state/." "$DESK_STATE_DIR/"
     fi
     rm -rf -- "$stage"
     log_success "restored from $archive"
-    printf 'Previous config kept as %s.pre-restore.%s\n' "$CSD_CONFIG_FILE" "$backup_ts"
+    printf 'Previous config kept as %s.pre-restore.%s\n' "$DESK_CONFIG_FILE" "$backup_ts"
     printf 'Restart the session for restored settings to take effect.\n'
     return "$EX_OK"
 }
@@ -169,19 +169,19 @@ cmd_restore() {
 # ---------------------------------------------------------------------------
 
 cmd_config_validate() {
-    local file="${1:-$CSD_CONFIG_FILE}" rc=0
+    local file="${1:-$DESK_CONFIG_FILE}" rc=0
     (( $# > 1 )) && { log_error "usage: config validate [FILE]"; return "$EX_USAGE"; }
     [[ -f "$file" ]] || { log_error "config file not found: $file"; return "$EX_CONFIG"; }
     config_init_keys
     local -A defaults=() parsed=() effective=()
-    cfg_parse_file "$CSD_ROOT/config/defaults.conf" defaults || return "$EX_CONFIG"
+    cfg_parse_file "$DESK_ROOT/config/defaults.conf" defaults || return "$EX_CONFIG"
     if ! cfg_parse_file "$file" parsed; then
         log_error "configuration is invalid: $file"
         return "$EX_CONFIG"
     fi
     # Validate the effective set: defaults filled in for keys the file omits.
     local key
-    for key in "${CSD_KNOWN_KEYS[@]}"; do
+    for key in "${DESK_KNOWN_KEYS[@]}"; do
         effective["$key"]="${parsed[$key]:-${defaults[$key]:-}}"
         if ! validate_config_value "$key" "${effective[$key]}"; then
             log_error "invalid effective value for $key=${effective[$key]}"
@@ -190,7 +190,7 @@ cmd_config_validate() {
     done
     if (( rc )); then return "$EX_CONFIG"; fi
     log_success "configuration is valid: $file"
-    printf 'Keys: %s\n' "${#CSD_KNOWN_KEYS[@]}"
+    printf 'Keys: %s\n' "${#DESK_KNOWN_KEYS[@]}"
     return "$EX_OK"
 }
 
@@ -200,7 +200,7 @@ cmd_config_validate() {
 
 # Stop whichever session is currently running. Used by `desktop select` and
 # `remote select` so a config change cannot leave a stale/conflicting session.
-csd_stop_active_session() {
+desk_stop_active_session() {
     local file pattern
     for file in "$SELKIES_PGID_FILE" "$VNC_PGID_FILE"; do
         [[ -s "$file" ]] || continue
@@ -221,7 +221,7 @@ csd_stop_active_session() {
 
 desktop_test_one() {
     local name="${1:-$(cfg_get DESKTOP)}" binary rc=0
-    (( ${#CSD_DESKTOP_IDS[@]} )) || desktops_init || return "$EX_ERROR"
+    (( ${#DESK_DESKTOP_IDS[@]} )) || desktops_init || return "$EX_ERROR"
     desktop_require "$name" || return "$EX_USAGE"
     if declare -F "desktop_${name}_test" >/dev/null; then
         "desktop_${name}_test"; return $?
@@ -236,7 +236,7 @@ desktop_test_one() {
     fi
     if [[ "$name" == openbox ]]; then
         log_info "OPENBOX_PANEL=$(cfg_get OPENBOX_PANEL); extra packages: $(cfg_get OPENBOX_EXTRA_PACKAGES)"
-        if [[ -f "$CSD_USER_HOME/.config/openbox/autostart" ]]; then
+        if [[ -f "$DESK_USER_HOME/.config/openbox/autostart" ]]; then
             log_info "autostart present"
         else
             log_warn "autostart not generated yet"
@@ -247,7 +247,7 @@ desktop_test_one() {
 
 remote_test_one() {
     local name="${1:-$(cfg_get REMOTE)}"
-    (( ${#CSD_REMOTE_IDS[@]} )) || remotes_init || return "$EX_ERROR"
+    (( ${#DESK_REMOTE_IDS[@]} )) || remotes_init || return "$EX_ERROR"
     remote_require "$name" || return "$EX_USAGE"
     local rc=0
     printf 'remote backend: %s\n' "$name"
@@ -265,15 +265,19 @@ remote_test_one() {
 # ---------------------------------------------------------------------------
 
 cmd_password_rotate() {
-    local target="${1:-}" restart=0 backend
+    local target="${1:-}" restart=0 backend warn_mismatch=1
     [[ "$target" == "--restart" ]] && { restart=1; target="${2:-}"; }
     backend="$(cfg_get REMOTE)"
     case "$target" in
-        ""|selkies|vnc) ;;
-        *) log_error "unknown password target: $target (use selkies or vnc)"; return "$EX_USAGE" ;;
+        ""|selkies|vnc|novnc) ;;
+        *) log_error "unknown password target: $target (use selkies, vnc or novnc)"; return "$EX_USAGE" ;;
     esac
+    # novnc shares the VNC password and process group.
+    [[ "$target" == novnc ]] && target=vnc
     if [[ -z "$target" ]]; then target="$backend"; fi
-    if [[ "$target" != "$backend" ]]; then
+    [[ "$target" == novnc ]] && target=vnc
+    if [[ "$target" == vnc && "$backend" == novnc ]]; then warn_mismatch=0; fi
+    if (( warn_mismatch )) && [[ "$target" != "$backend" ]]; then
         log_warn "rotating $target password while the selected backend is $backend"
     fi
     case "$target" in
@@ -345,11 +349,24 @@ cmd_session_info() {
     if [[ "$backend" == selkies ]]; then
         pgid_file="$SELKIES_PGID_FILE"; pattern=selkies; port="$(cfg_get PORT)"
     else
-        pgid_file="$VNC_PGID_FILE"; pattern=vnc; port="$(cfg_get VNC_PORT)"
+        pgid_file="$VNC_PGID_FILE"; pattern=vnc
+        # In noVNC mode the preview port is PORT; VNC_PORT stays raw VNC.
+        if [[ "$backend" == novnc ]]; then
+            port="$(cfg_get PORT)"
+        else
+            port="$(cfg_get VNC_PORT)"
+        fi
     fi
     printf 'Backend:        %s\n' "$backend"
+    printf 'Remote mode:    %s\n' "$backend"
     printf 'Desktop:        %s\n' "$(cfg_get DESKTOP)"
     printf 'Port:           %s\n' "$port"
+    if [[ "$backend" == vnc || "$backend" == novnc ]]; then
+        printf 'VNC port:       %s\n' "$(cfg_get VNC_PORT)"
+    fi
+    if [[ "$backend" == novnc ]]; then
+        printf 'Web port:       %s\n' "$(cfg_get PORT)"
+    fi
     printf 'FPS / bitrate:  %s / %s Kbps\n' "$(cfg_get FPS)" "$(cfg_get BITRATE)"
     printf 'Resolution:     %s (VNC depth %s)\n' "$(cfg_get RESOLUTION)" "$(cfg_get COLOR_DEPTH)"
     printf 'Encoding:       %s (fixed resolution: %s)\n' "$(cfg_get ENCODING)" "$(cfg_get SELKIES_FIXED_RESOLUTION)"
@@ -410,156 +427,156 @@ EOF
 # security audit
 # ---------------------------------------------------------------------------
 
-csd_audit_result() {
+desk_audit_result() {
     local level="$1"; shift
     case "$level" in
         PASS) printf '  [PASS] %s\n' "$*" ;;
-        WARN) printf '  [WARN] %s\n' "$*"; CSD_AUDIT_WARN=$(( CSD_AUDIT_WARN + 1 )) ;;
-        FAIL) printf '  [FAIL] %s\n' "$*"; CSD_AUDIT_FAIL=$(( CSD_AUDIT_FAIL + 1 )) ;;
+        WARN) printf '  [WARN] %s\n' "$*"; DESK_AUDIT_WARN=$(( DESK_AUDIT_WARN + 1 )) ;;
+        FAIL) printf '  [FAIL] %s\n' "$*"; DESK_AUDIT_FAIL=$(( DESK_AUDIT_FAIL + 1 )) ;;
     esac
 }
 
-csd_audit_mode() {
+desk_audit_mode() {
     local file="$1" expected="$2" label="$3" mode
     mode="$(stat -c '%a' "$file")"
     if [[ "$mode" == "$expected" ]]; then
-        csd_audit_result PASS "$label mode $mode"
+        desk_audit_result PASS "$label mode $mode"
     else
-        csd_audit_result FAIL "$label mode $mode (expected $expected)"
+        desk_audit_result FAIL "$label mode $mode (expected $expected)"
     fi
 }
 
 cmd_security_audit() {
-    CSD_AUDIT_WARN=0 CSD_AUDIT_FAIL=0
+    DESK_AUDIT_WARN=0 DESK_AUDIT_FAIL=0
     printf '================ Security audit ================\n'
     printf 'Configuration and file permissions\n'
-    if [[ -f "$CSD_CONFIG_FILE" ]]; then
-        mode="$(stat -c '%a' "$CSD_CONFIG_FILE")"
+    if [[ -f "$DESK_CONFIG_FILE" ]]; then
+        mode="$(stat -c '%a' "$DESK_CONFIG_FILE")"
         if [[ "$mode" == 600 || "$mode" == 400 ]]; then
-            csd_audit_result PASS "config file mode $mode"
+            desk_audit_result PASS "config file mode $mode"
         else
-            csd_audit_result FAIL "config file mode $mode (expected 600)"
+            desk_audit_result FAIL "config file mode $mode (expected 600)"
         fi
     else
-        csd_audit_result WARN "no config file yet (defaults in use)"
+        desk_audit_result WARN "no config file yet (defaults in use)"
     fi
     local d mode
-    for d in "$CSD_CONFIG_DIR" "$CSD_STATE_DIR" "$CSD_PACKAGES_DIR"; do
+    for d in "$DESK_CONFIG_DIR" "$DESK_STATE_DIR" "$DESK_PACKAGES_DIR"; do
         if [[ -d "$d" ]]; then
             mode="$(stat -c '%a' "$d")"
             if [[ "$mode" == 700 ]]; then
-                csd_audit_result PASS "directory $(basename "$d") mode 700"
+                desk_audit_result PASS "directory $(basename "$d") mode 700"
             else
-                csd_audit_result WARN "directory $d mode $mode (expected 700)"
+                desk_audit_result WARN "directory $d mode $mode (expected 700)"
             fi
         fi
     done
     printf '\nRemote exposure\n'
     if [[ "$(cfg_get SELKIES_AUTH)" == basic ]]; then
-        csd_audit_result PASS "Selkies basic authentication enabled"
+        desk_audit_result PASS "Selkies basic authentication enabled"
         if [[ -f "$SELKIES_PASSWORD_FILE" ]]; then
             mode="$(stat -c '%a' "$SELKIES_PASSWORD_FILE")"
             if [[ "$mode" == 600 ]]; then
-                csd_audit_result PASS "Selkies password file mode 600"
+                desk_audit_result PASS "Selkies password file mode 600"
             else
-                csd_audit_result FAIL "Selkies password file mode $mode (expected 600)"
+                desk_audit_result FAIL "Selkies password file mode $mode (expected 600)"
             fi
         else
-            csd_audit_result WARN "Selkies password file not generated yet"
+            desk_audit_result WARN "Selkies password file not generated yet"
         fi
     else
         if is_true "$(cfg_get SELKIES_PUBLIC)"; then
-            csd_audit_result FAIL "Selkies auth disabled AND public bind enabled"
+            desk_audit_result FAIL "Selkies auth disabled AND public bind enabled"
         else
-            csd_audit_result WARN "Selkies authentication disabled (explicit opt-in)"
+            desk_audit_result WARN "Selkies authentication disabled (explicit opt-in)"
         fi
     fi
     if [[ "$(cfg_get VNC_AUTH)" == password ]]; then
-        csd_audit_result PASS "VNC password authentication enabled"
+        desk_audit_result PASS "VNC password authentication enabled"
         if [[ -f "$VNC_PASSWORD_FILE" ]]; then
             mode="$(stat -c '%a' "$VNC_PASSWORD_FILE")"
             if [[ "$mode" == 600 ]]; then
-                csd_audit_result PASS "VNC password file mode 600"
+                desk_audit_result PASS "VNC password file mode 600"
             else
-                csd_audit_result FAIL "VNC password file mode $mode (expected 600)"
+                desk_audit_result FAIL "VNC password file mode $mode (expected 600)"
             fi
         fi
         if [[ "$(cfg_get VNC_BIND)" == 0.0.0.0 ]]; then
-            csd_audit_result WARN "VNC binds 0.0.0.0; restrict network access"
+            desk_audit_result WARN "VNC binds 0.0.0.0; restrict network access"
         else
-            csd_audit_result PASS "VNC binds loopback ($(cfg_get VNC_BIND))"
+            desk_audit_result PASS "VNC binds loopback ($(cfg_get VNC_BIND))"
         fi
     else
         if [[ "$(cfg_get VNC_BIND)" == 0.0.0.0 ]]; then
-            csd_audit_result FAIL "unauthenticated VNC on 0.0.0.0"
+            desk_audit_result FAIL "unauthenticated VNC on 0.0.0.0"
         else
-            csd_audit_result WARN "VNC authentication disabled (explicit opt-in)"
+            desk_audit_result WARN "VNC authentication disabled (explicit opt-in)"
         fi
     fi
     printf '\nOrigin and download policy\n'
     if [[ -n "$(cfg_get ORIGIN)" ]]; then
         if validate_url "$(cfg_get ORIGIN)"; then
-            csd_audit_result PASS "explicit ORIGIN is a valid URL"
+            desk_audit_result PASS "explicit ORIGIN is a valid URL"
         else
-            csd_audit_result FAIL "ORIGIN is not a valid URL"
+            desk_audit_result FAIL "ORIGIN is not a valid URL"
         fi
     else
-        csd_audit_result WARN "no explicit ORIGIN; relying on Cloud Shell WEB_HOST / same-origin"
+        desk_audit_result WARN "no explicit ORIGIN; relying on Cloud Shell WEB_HOST / same-origin"
     fi
     if [[ "$(cfg_get CHECKSUM_POLICY)" == require ]]; then
-        csd_audit_result PASS "CHECKSUM_POLICY=require"
+        desk_audit_result PASS "CHECKSUM_POLICY=require"
     else
-        csd_audit_result WARN "CHECKSUM_POLICY=auto accepts unverified downloads with a warning"
+        desk_audit_result WARN "CHECKSUM_POLICY=auto accepts unverified downloads with a warning"
     fi
     if is_true "$(cfg_get ALLOW_POST_INSTALL_HOOKS)"; then
-        csd_audit_result WARN "post-install hooks enabled (local files, user privileges only)"
+        desk_audit_result WARN "post-install hooks enabled (local files, user privileges only)"
     else
-        csd_audit_result PASS "post-install hooks disabled"
+        desk_audit_result PASS "post-install hooks disabled"
     fi
     printf '\nWrappers and manifests\n'
     local wrapper sandbox
-    for wrapper in "$CSD_USER_HOME/.local/bin/chrome" "$CSD_USER_HOME/.local/bin/opencode"; do
+    for wrapper in "$DESK_USER_HOME/.local/bin/chrome" "$DESK_USER_HOME/.local/bin/opencode"; do
         if [[ -f "$wrapper" ]]; then
             mode="$(stat -c '%a' "$wrapper")"
             if [[ "$mode" == 755 || "$mode" == 700 ]]; then
-                csd_audit_result PASS "$(basename "$wrapper") wrapper mode $mode"
+                desk_audit_result PASS "$(basename "$wrapper") wrapper mode $mode"
             else
-                csd_audit_result WARN "$(basename "$wrapper") wrapper mode $mode"
+                desk_audit_result WARN "$(basename "$wrapper") wrapper mode $mode"
             fi
             if grep -q -- '--no-sandbox' "$wrapper"; then
-                csd_audit_result WARN "$(basename "$wrapper") wrapper uses --no-sandbox (container workaround)"
+                desk_audit_result WARN "$(basename "$wrapper") wrapper uses --no-sandbox (container workaround)"
             else
-                csd_audit_result PASS "$(basename "$wrapper") wrapper does not use --no-sandbox"
+                desk_audit_result PASS "$(basename "$wrapper") wrapper does not use --no-sandbox"
             fi
         fi
     done
     local manifest
     shopt -s nullglob
-    for manifest in "$CSD_PACKAGES_DIR"/*.conf; do
+    for manifest in "$DESK_PACKAGES_DIR"/*.conf; do
         mode="$(stat -c '%a' "$manifest")"
         if [[ "$mode" == 600 ]]; then
-            csd_audit_result PASS "manifest $(basename "$manifest") mode 600"
+            desk_audit_result PASS "manifest $(basename "$manifest") mode 600"
         else
-            csd_audit_result WARN "manifest $(basename "$manifest") mode $mode"
+            desk_audit_result WARN "manifest $(basename "$manifest") mode $mode"
         fi
     done
     shopt -u nullglob
 
     printf '\nUninstaller safety\n'
-    if [[ -f "$CSD_ROOT/uninstall.sh" ]]; then
-        if grep -q 'refusing to remove a directory not named cloudshell-desktop' "$CSD_ROOT/uninstall.sh"; then
-            csd_audit_result PASS "uninstaller refuses non-cloudshell-desktop prefixes"
+    if [[ -f "$DESK_ROOT/uninstall.sh" ]]; then
+        if grep -Fq '*/desk|*/desk/*' "$DESK_ROOT/uninstall.sh"; then
+            desk_audit_result PASS "uninstaller refuses non-desk prefixes"
         else
-            csd_audit_result WARN "uninstaller prefix guard not found"
+            desk_audit_result WARN "uninstaller prefix guard not found"
         fi
-        if grep -q 'Left unrelated link untouched' "$CSD_ROOT/uninstall.sh"; then
-            csd_audit_result PASS "uninstaller preserves unrelated symlinks"
+        if grep -q 'Left unrelated link untouched' "$DESK_ROOT/uninstall.sh"; then
+            desk_audit_result PASS "uninstaller preserves unrelated symlinks"
         else
-            csd_audit_result WARN "uninstaller symlink guard not found"
+            desk_audit_result WARN "uninstaller symlink guard not found"
         fi
     fi
-    printf '\nSummary: %s warning(s), %s failure(s)\n' "$CSD_AUDIT_WARN" "$CSD_AUDIT_FAIL"
+    printf '\nSummary: %s warning(s), %s failure(s)\n' "$DESK_AUDIT_WARN" "$DESK_AUDIT_FAIL"
     printf '================================================\n'
-    (( CSD_AUDIT_FAIL == 0 )) || return "$EX_ERROR"
+    (( DESK_AUDIT_FAIL == 0 )) || return "$EX_ERROR"
     return "$EX_OK"
 }

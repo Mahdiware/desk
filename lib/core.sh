@@ -3,22 +3,22 @@
 # SPDX-License-Identifier: MIT
 #
 # core.sh - constants, shell options, error codes and module loading.
-# This file must be the first library sourced by bin/cloudshell-desktop.
+# This file must be the first library sourced by bin/desk.
 
 # shellcheck shell=bash
 # shellcheck disable=SC2034
 
 # shellcheck disable=SC2317
-if [[ -n "${CSD_CORE_LOADED:-}" ]]; then
+if [[ -n "${DESK_CORE_LOADED:-}" ]]; then
     return 0 2>/dev/null || exit 0
 fi
-CSD_CORE_LOADED=1
+DESK_CORE_LOADED=1
 
 set -Eeuo pipefail
 
-readonly CSD_VERSION="1.0.0"
-readonly CSD_APP_NAME="Cloud Shell Desktop"
-readonly CSD_AUTHOR="Mohamed Abdifatah Jama (Mahdiware)"
+readonly DESK_VERSION="1.0.0"
+readonly DESK_APP_NAME="Desk"
+readonly DESK_AUTHOR="Mohamed Abdifatah Jama (Mahdiware)"
 
 # Exit codes. Commands use these consistently so automation can react to them.
 readonly EX_OK=0
@@ -32,51 +32,55 @@ readonly EX_PACKAGE=7
 readonly EX_SERVICE=8
 readonly EX_INTERRUPT=130
 
-# CSD_ROOT is set by the entrypoint. CSD_USER_HOME is overridable by tests.
-: "${CSD_ROOT:?CSD_ROOT must be set before loading core.sh}"
-: "${CSD_USER_HOME:=$HOME}"
-export CSD_USER_HOME
+# DESK_ROOT is set by the entrypoint. DESK_USER_HOME is overridable by tests.
+: "${DESK_ROOT:?DESK_ROOT must be set before loading core.sh}"
+
+# shellcheck disable=SC1091
+source "$DESK_ROOT/lib/compat-env.sh"
+desk_compat_env
+
+: "${DESK_USER_HOME:=$HOME}"
+export DESK_USER_HOME
 
 # XDG base directories with the defaults from the XDG Base Directory spec.
-CSD_STATE_DIR="${XDG_STATE_HOME:-$CSD_USER_HOME/.local/state}/cloudshell-desktop"
-CSD_CONFIG_DIR="${XDG_CONFIG_HOME:-$CSD_USER_HOME/.config}/cloudshell-desktop"
-CSD_DATA_DIR="${XDG_DATA_HOME:-$CSD_USER_HOME/.local/share}/cloudshell-desktop"
-CSD_BIN_DIR="$CSD_USER_HOME/.local/bin"
+DESK_STATE_DIR="${XDG_STATE_HOME:-$DESK_USER_HOME/.local/state}/desk"
+DESK_CONFIG_DIR="${XDG_CONFIG_HOME:-$DESK_USER_HOME/.config}/desk"
+DESK_DATA_DIR="${XDG_DATA_HOME:-$DESK_USER_HOME/.local/share}/desk"
+DESK_BIN_DIR="$DESK_USER_HOME/.local/bin"
 
-CSD_CONFIG_FILE="${CSD_CONFIG_FILE:-$CSD_CONFIG_DIR/cloudshell-desktop.conf}"
-CSD_LOG_FILE="${CSD_LOG_FILE:-$CSD_STATE_DIR/setup.log}"
-CSD_PACKAGES_DIR="$CSD_CONFIG_DIR/packages"
-CSD_INSTALLED_LOG="$CSD_STATE_DIR/installed-packages.log"
+DESK_CONFIG_FILE="${DESK_CONFIG_FILE:-$DESK_CONFIG_DIR/desk.conf}"
+DESK_LOG_FILE="${DESK_LOG_FILE:-$DESK_STATE_DIR/setup.log}"
+DESK_PACKAGES_DIR="$DESK_CONFIG_DIR/packages"
+DESK_INSTALLED_LOG="$DESK_STATE_DIR/installed-packages.log"
 
-# Authoritative upstream repository. All self-update, release-discovery and
-# installation instructions use this owner/repository. Overrides are allowed
-# for forks and offline tests, but the defaults are never placeholders.
-: "${CSD_REPOSITORY_SLUG:=Mahdiware/cloudshell-desktop}"
-: "${CSD_REPOSITORY_URL:=https://github.com/${CSD_REPOSITORY_SLUG}}"
-: "${CSD_REPOSITORY:=${CSD_REPOSITORY_SLUG}}"
-export CSD_REPOSITORY_SLUG CSD_REPOSITORY_URL CSD_REPOSITORY
-: "${CSD_NONINTERACTIVE:=0}"
+# Upstream repository used by self-update, release discovery and the installer.
+# Forks can override it; the default is the published Desk repository.
+: "${DESK_REPOSITORY_SLUG:=Mahdiware/desk}"
+: "${DESK_REPOSITORY_URL:=https://github.com/${DESK_REPOSITORY_SLUG}}"
+: "${DESK_REPOSITORY:=${DESK_REPOSITORY_SLUG}}"
+export DESK_REPOSITORY_SLUG DESK_REPOSITORY_URL DESK_REPOSITORY
+: "${DESK_NONINTERACTIVE:=0}"
 
-declare -ga CSD_CLEANUP_HOOKS=()
+declare -ga DESK_CLEANUP_HOOKS=()
 
 # Register a no-argument function to run on EXIT (used for temp dir cleanup).
-csd_register_cleanup() {
-    CSD_CLEANUP_HOOKS+=("$1")
+desk_register_cleanup() {
+    DESK_CLEANUP_HOOKS+=("$1")
 }
 
-csd_on_exit() {
+desk_on_exit() {
     local rc=$?
     trap - EXIT INT TERM
     local hook
-    if (( ${#CSD_CLEANUP_HOOKS[@]} )); then
-        for hook in "${CSD_CLEANUP_HOOKS[@]}"; do
+    if (( ${#DESK_CLEANUP_HOOKS[@]} )); then
+        for hook in "${DESK_CLEANUP_HOOKS[@]}"; do
             "$hook" >/dev/null 2>&1 || true
         done
     fi
     exit "$rc"
 }
 
-trap csd_on_exit EXIT
+trap desk_on_exit EXIT
 trap 'exit "$EX_INTERRUPT"' INT TERM
 
 # Print an error and exit with a meaningful status code.

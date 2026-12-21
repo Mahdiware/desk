@@ -7,12 +7,12 @@ the rest of the application only calls that interface.
 ## Commands
 
 ```bash
-cloudshell-desktop desktop list
-cloudshell-desktop desktop install xfce
-cloudshell-desktop desktop install openbox
-cloudshell-desktop desktop install xfce,openbox
-cloudshell-desktop desktop select xfce
-cloudshell-desktop install --desktop xfce,openbox --remote selkies
+desk desktop list
+desk desktop install xfce
+desk desktop install openbox
+desk desktop install xfce,openbox
+desk desktop select xfce
+desk install --desktop xfce,openbox --remote selkies
 ```
 
 `desktop select` sets the default session used by the remote backend. Multiple

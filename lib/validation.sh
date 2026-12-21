@@ -6,8 +6,8 @@
 
 # shellcheck shell=bash
 
-if [[ -n "${CSD_VALIDATION_LOADED:-}" ]]; then return 0; fi
-CSD_VALIDATION_LOADED=1
+if [[ -n "${DESK_VALIDATION_LOADED:-}" ]]; then return 0; fi
+DESK_VALIDATION_LOADED=1
 
 # All numeric checks use 10# to avoid bash interpreting leading zeros as octal.
 
@@ -23,8 +23,13 @@ validate_bitrate() {
     [[ "$1" =~ ^[0-9]+$ ]] && (( 10#$1 >= 100 && 10#$1 <= 1000000 ))
 }
 
+# Common Xvfb/VNC screen sizes plus any in-range geometry. The upper bounds
+# stay within what Xvfb can realistically allocate in a cloud container.
 validate_resolution() {
-    [[ "$1" =~ ^[0-9]{2,5}x[0-9]{2,5}$ ]]
+    [[ "$1" =~ ^([0-9]{2,5})x([0-9]{2,5})$ ]] || return 1
+    local width="${BASH_REMATCH[1]}" height="${BASH_REMATCH[2]}"
+    (( 10#$width >= 640 && 10#$width <= 7680 \
+       && 10#$height >= 360 && 10#$height <= 4320 ))
 }
 
 validate_display() {
@@ -126,6 +131,9 @@ validate_config_value() {
             ;;
         VNC_WEB)
             case "$value" in true|false) return 0 ;; *) return 1 ;; esac
+            ;;
+        SCROLL_INTERVAL_MS)
+            [[ "$value" =~ ^[0-9]+$ ]] && (( 10#$value <= 250 ))
             ;;
         SELKIES_AUTH)
             case "$value" in basic|none) return 0 ;; *) return 1 ;; esac

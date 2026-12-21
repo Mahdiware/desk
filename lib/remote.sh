@@ -10,16 +10,16 @@
 
 # shellcheck shell=bash
 
-if [[ -n "${CSD_REMOTE_LOADED:-}" ]]; then return 0; fi
-CSD_REMOTE_LOADED=1
+if [[ -n "${DESK_REMOTE_LOADED:-}" ]]; then return 0; fi
+DESK_REMOTE_LOADED=1
 
-declare -ga CSD_REMOTE_IDS=()
+declare -ga DESK_REMOTE_IDS=()
 
 remotes_init() {
     local file id fn
-    CSD_REMOTE_IDS=()
+    DESK_REMOTE_IDS=()
     shopt -s nullglob
-    for file in "$CSD_ROOT"/modules/remote/*.sh; do
+    for file in "$DESK_ROOT"/modules/remote/*.sh; do
         id="$(basename "$file" .sh)"
         validate_identifier "$id" || {
             log_error "invalid remote provider filename: $(basename "$file")"
@@ -33,10 +33,10 @@ remotes_init() {
                 return 1
             fi
         done
-        CSD_REMOTE_IDS+=("$id")
+        DESK_REMOTE_IDS+=("$id")
     done
     shopt -u nullglob
-    (( ${#CSD_REMOTE_IDS[@]} > 0 )) || {
+    (( ${#DESK_REMOTE_IDS[@]} > 0 )) || {
         log_error "no remote backends found"
         return 1
     }
@@ -44,7 +44,7 @@ remotes_init() {
 
 remote_is_supported() {
     local want="$1" id
-    for id in "${CSD_REMOTE_IDS[@]}"; do
+    for id in "${DESK_REMOTE_IDS[@]}"; do
         [[ "$id" == "$want" ]] && return 0
     done
     return 1
@@ -53,7 +53,7 @@ remote_is_supported() {
 remote_require() {
     local name="$1"
     remote_is_supported "$name" || {
-        log_error "unknown remote backend: $name (available: ${CSD_REMOTE_IDS[*]})"
+        log_error "unknown remote backend: $name (available: ${DESK_REMOTE_IDS[*]})"
         return "$EX_USAGE"
     }
 }
@@ -61,7 +61,7 @@ remote_require() {
 remote_list() {
     local id state
     printf '%-12s %-14s %s\n' "BACKEND" "STATE" "DESCRIPTION"
-    for id in "${CSD_REMOTE_IDS[@]}"; do
+    for id in "${DESK_REMOTE_IDS[@]}"; do
         if "remote_${id}_check" >/dev/null 2>&1; then
             state="installed"
         else
@@ -93,7 +93,7 @@ remote_dispatch() {
 # Shared interactive prompt; each backend chooses its own relevant keys.
 remote_configure_keys() {
     local name="$1" keys="$2" key current answer
-    if (( CSD_NONINTERACTIVE )); then
+    if (( DESK_NONINTERACTIVE )); then
         log_error "remote configure is interactive; use 'config set KEY VALUE' in automation"
         return "$EX_USAGE"
     fi
@@ -127,12 +127,26 @@ cmd_remote() {
             ;;
         select)
             (( $# == 1 )) || { log_error "usage: remote select <backend>"; return "$EX_USAGE"; }
-            local name="${1,,}"
+            local name="${1,,}" web="false"
             remote_require "$name" || return $?
+            if [[ "$name" == novnc ]]; then
+                web="true"
+                if [[ "$(cfg_get VNC_PORT)" == "$(cfg_get PORT)" ]]; then
+                    log_error "VNC_PORT and PORT are both $(cfg_get VNC_PORT)"
+                    log_error "set distinct ports: config set VNC_PORT=5901 and config set PORT=6077"
+                    return "$EX_CONFIG"
+                fi
+            fi
             # Stop any active session of the previous backend. Otherwise the
             # old listener would remain while config points at a new backend.
-            csd_stop_active_session
-            cfg_set REMOTE "$name" && cfg_save
+            desk_stop_active_session
+            cfg_set REMOTE "$name" || return $?
+            # Selecting the mode also fixes web behaviour: vnc never starts
+            # noVNC, novnc always does.
+            if [[ "$name" == vnc || "$name" == novnc ]]; then
+                cfg_set VNC_WEB "$web" || return $?
+            fi
+            cfg_save || return $?
             log_success "default remote backend: $name"
             ;;
         configure)

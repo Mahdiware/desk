@@ -5,13 +5,13 @@
 # platform.sh - detection of the host environment.
 #
 # All detection results are cached and exposed as P_* globals. Overrides
-# (CSD_OS_RELEASE, CSD_ARCH_OVERRIDE, CSD_MEMINFO, CSD_SYSTEMD_OVERRIDE)
+# (DESK_OS_RELEASE, DESK_ARCH_OVERRIDE, DESK_MEMINFO, DESK_SYSTEMD_OVERRIDE)
 # exist so tests can exercise detection without changing the host.
 
 # shellcheck shell=bash
 
-if [[ -n "${CSD_PLATFORM_LOADED:-}" ]]; then return 0; fi
-CSD_PLATFORM_LOADED=1
+if [[ -n "${DESK_PLATFORM_LOADED:-}" ]]; then return 0; fi
+DESK_PLATFORM_LOADED=1
 
 P_OS_ID=""
 P_OS_VERSION=""
@@ -31,7 +31,7 @@ P_DISK_AVAIL=""
 P_PLATFORM_DETECTED=0
 
 detect_os() {
-    local file="${CSD_OS_RELEASE:-/etc/os-release}" line key value
+    local file="${DESK_OS_RELEASE:-/etc/os-release}" line key value
     P_OS_ID="" P_OS_VERSION="" P_OS_CODENAME="" P_OS_PRETTY="unknown"
     if [[ -r "$file" ]]; then
         # Parse os-release without sourcing it: values may contain shell text.
@@ -53,8 +53,8 @@ detect_os() {
 }
 
 detect_arch() {
-    if [[ -n "${CSD_ARCH_OVERRIDE:-}" ]]; then
-        P_ARCH="$CSD_ARCH_OVERRIDE"
+    if [[ -n "${DESK_ARCH_OVERRIDE:-}" ]]; then
+        P_ARCH="$DESK_ARCH_OVERRIDE"
     elif command -v dpkg >/dev/null 2>&1; then
         P_ARCH="$(dpkg --print-architecture 2>/dev/null || uname -m)"
     else
@@ -87,7 +87,7 @@ detect_container() {
 detect_cloud_shell() {
     P_CLOUD_SHELL=0
     if [[ "${CLOUD_SHELL:-}" == "true" || "${GOOGLE_CLOUD_SHELL:-}" == "true" \
-          || -n "${WEB_HOST:-}" || -d "${CSD_USER_HOME}/.cloudshell" ]]; then
+          || -n "${WEB_HOST:-}" || -d "${DESK_USER_HOME}/.cloudshell" ]]; then
         P_CLOUD_SHELL=1
     fi
 }
@@ -102,8 +102,8 @@ detect_codespaces() {
 
 detect_systemd() {
     P_SYSTEMD=0
-    if [[ -n "${CSD_SYSTEMD_OVERRIDE:-}" ]]; then
-        is_true "$CSD_SYSTEMD_OVERRIDE" && P_SYSTEMD=1
+    if [[ -n "${DESK_SYSTEMD_OVERRIDE:-}" ]]; then
+        is_true "$DESK_SYSTEMD_OVERRIDE" && P_SYSTEMD=1
         return 0
     fi
     local pid1=""
@@ -147,7 +147,7 @@ detect_gpu() {
 
 detect_resources() {
     P_CPU_CORES="$(nproc 2>/dev/null || printf '1')"
-    local meminfo="${CSD_MEMINFO:-/proc/meminfo}" line
+    local meminfo="${DESK_MEMINFO:-/proc/meminfo}" line
     P_MEM_TOTAL_KB=0
     if [[ -r "$meminfo" ]]; then
         while IFS= read -r line; do
@@ -159,7 +159,7 @@ detect_resources() {
     fi
     P_DISK_AVAIL=""
     if command -v df >/dev/null 2>&1; then
-        P_DISK_AVAIL="$(df -h "${CSD_USER_HOME}" 2>/dev/null | awk 'NR==2 {print $4}')"
+        P_DISK_AVAIL="$(df -h "${DESK_USER_HOME}" 2>/dev/null | awk 'NR==2 {print $4}')"
     fi
 }
 

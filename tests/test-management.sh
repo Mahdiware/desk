@@ -25,7 +25,7 @@ test_config_reset_restores_defaults() {
     assert_eq "6077" "$(cfg_get PORT)"
     assert_eq "30" "$(cfg_get FPS)"
     assert_eq "false" "$(cfg_get SELKIES_FIXED_RESOLUTION)"
-    local -a backups=("$CSD_CONFIG_FILE".bak.*)
+    local -a backups=("$DESK_CONFIG_FILE".bak.*)
     (( ${#backups[@]} > 0 ))
 }
 
@@ -92,7 +92,7 @@ test_backup_restore_roundtrip() {
     assert_true cmd_backup --output "$archive"
     [[ -f "$archive" ]]
     assert_eq "600" "$(stat -c '%a' "$archive")"
-    assert_contains "$(tar -tzf "$archive")" "config/cloudshell-desktop.conf"
+    assert_contains "$(tar -tzf "$archive")" "config/desk.conf"
 
     cfg_set PORT 6166
     cfg_save
@@ -100,7 +100,7 @@ test_backup_restore_roundtrip() {
     assert_true cmd_restore "$archive" --force --yes
     cfg_load  # reload the restored file into memory
     assert_contains "$(cfg_get PORT)" "6155"
-    local -a pre=("$CSD_CONFIG_FILE".pre-restore.*)
+    local -a pre=("$DESK_CONFIG_FILE".pre-restore.*)
     (( ${#pre[@]} > 0 ))
 }
 
@@ -111,6 +111,7 @@ test_security_audit_runs() {
     assert_contains "$out" "Security audit"
     assert_contains "$out" "Selkies basic authentication enabled"
     assert_contains "$out" "Summary:"
+    assert_contains "$out" "[PASS] uninstaller refuses non-desk prefixes"
 }
 
 test_provider_test_helpers() {

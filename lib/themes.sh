@@ -6,16 +6,16 @@
 
 # shellcheck shell=bash
 
-if [[ -n "${CSD_THEMES_LOADED:-}" ]]; then return 0; fi
-CSD_THEMES_LOADED=1
+if [[ -n "${DESK_THEMES_LOADED:-}" ]]; then return 0; fi
+DESK_THEMES_LOADED=1
 
-declare -ga CSD_THEME_IDS=()
+declare -ga DESK_THEME_IDS=()
 
 themes_init() {
     local file id fn
-    CSD_THEME_IDS=()
+    DESK_THEME_IDS=()
     shopt -s nullglob
-    for file in "$CSD_ROOT"/modules/themes/*.sh; do
+    for file in "$DESK_ROOT"/modules/themes/*.sh; do
         id="$(basename "$file" .sh)"
         validate_identifier "$id" || {
             log_error "invalid theme provider filename: $(basename "$file")"
@@ -30,7 +30,7 @@ themes_init() {
                 return 1
             fi
         done
-        CSD_THEME_IDS+=("$id")
+        DESK_THEME_IDS+=("$id")
     done
     shopt -u nullglob
 }
@@ -38,7 +38,7 @@ themes_init() {
 theme_list() {
     local id fn_id
     printf '%-16s %s\n' "THEME" "DESCRIPTION"
-    for id in "${CSD_THEME_IDS[@]}"; do
+    for id in "${DESK_THEME_IDS[@]}"; do
         fn_id="${id//-/_}"
         printf '%-16s %s\n' "$id" "$("theme_${fn_id}_description")"
     done
@@ -47,7 +47,7 @@ theme_list() {
 theme_apply() {
     local name="$1" id fn_id found=0
     [[ -n "$name" ]] || return 0
-    for id in "${CSD_THEME_IDS[@]}"; do
+    for id in "${DESK_THEME_IDS[@]}"; do
         if [[ "$id" == "$name" ]]; then
             fn_id="${id//-/_}"
             "theme_${fn_id}_apply"

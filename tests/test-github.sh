@@ -8,14 +8,14 @@ set -Eeuo pipefail
 source "$(dirname "$0")/helpers.sh"
 
 test_authoritative_repository() {
-    assert_eq "Mahdiware/cloudshell-desktop" "$CSD_REPOSITORY_SLUG"
-    assert_eq "https://github.com/Mahdiware/cloudshell-desktop" "$CSD_REPOSITORY_URL"
-    assert_eq "Mahdiware/cloudshell-desktop" "$CSD_REPOSITORY"
-    assert_eq "/repos/Mahdiware/cloudshell-desktop/releases/latest" "$(csd_release_api_path)"
-    assert_eq "/repos/Mahdiware/cloudshell-desktop/releases/tags/v1.2.0" \
-        "$(csd_release_api_path tags/v1.2.0)"
-    assert_contains "$(bash "$CSD_ROOT/bin/cloudshell-desktop" version)" \
-        "https://github.com/Mahdiware/cloudshell-desktop"
+    assert_eq "Mahdiware/desk" "$DESK_REPOSITORY_SLUG"
+    assert_eq "https://github.com/Mahdiware/desk" "$DESK_REPOSITORY_URL"
+    assert_eq "Mahdiware/desk" "$DESK_REPOSITORY"
+    assert_eq "/repos/Mahdiware/desk/releases/latest" "$(desk_release_api_path)"
+    assert_eq "/repos/Mahdiware/desk/releases/tags/v1.2.0" \
+        "$(desk_release_api_path tags/v1.2.0)"
+    assert_contains "$(bash "$DESK_ROOT/bin/desk" version)" \
+        "https://github.com/Mahdiware/desk"
 }
 
 test_no_placeholder_references_remain() {
@@ -26,15 +26,13 @@ test_no_placeholder_references_remain() {
     p2="github.com/""OWNER"
     p3="raw.githubusercontent.com/""OWNER"
     p4="cd ""REPOSITORY"
-    # The changelog and the production-readiness report legitimately quote
-    # these strings when describing the fix; exclude those two meta documents.
-    hits="$(grep -RIn --exclude-dir=.git \
-        --exclude='CHANGELOG.md' --exclude='PRODUCTION-READINESS-REPORT.md' \
-        -E "$p1|$p2|$p3|$p4" "$CSD_ROOT" 2>/dev/null || true)"
+    # The changelog records when these placeholders were removed.
+    hits="$(grep -RIn --exclude-dir=.git --exclude='CHANGELOG.md' \
+        -E "$p1|$p2|$p3|$p4" "$DESK_ROOT" 2>/dev/null || true)"
     assert_eq "" "$hits"
     # External examples such as OWNER/REPO in custom-package docs are valid and
     # must not be rewritten; verify one still exists.
-    assert_contains "$(cat "$CSD_ROOT/docs/CUSTOM-PACKAGES.md")" "OWNER/REPO"
+    assert_contains "$(cat "$DESK_ROOT/docs/CUSTOM-PACKAGES.md")" "OWNER/REPO"
 }
 
 make_fake_curl() {
@@ -69,7 +67,7 @@ test_api_success_and_json_validation() {
     dir="$(make_fake_curl)"
     PATH="$dir:$PATH"
     export FAKE_HTTP_CODE=200 FAKE_BAD_JSON=0 FAKE_CURL_FAIL=0
-    assert_true github_api_get "/repos/Mahdiware/cloudshell-desktop/releases/latest" "$TEST_TMP/api.json"
+    assert_true github_api_get "/repos/Mahdiware/desk/releases/latest" "$TEST_TMP/api.json"
     assert_contains "$(cat "$TEST_TMP/api.json")" "tag_name"
     export FAKE_BAD_JSON=1
     out="$(github_api_get /some/path "$TEST_TMP/bad.json" 2>&1)" || true

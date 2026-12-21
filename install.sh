@@ -2,28 +2,45 @@
 # Copyright (c) 2026 Mohamed Abdifatah Jama (Mahdiware)
 # SPDX-License-Identifier: MIT
 #
-# Install Cloud Shell Desktop into user-space directories.
+# Install Desk into user-space directories.
 #
 # Local checkout:  ./install.sh
-# From GitHub:     curl -fsSL https://raw.githubusercontent.com/Mahdiware/cloudshell-desktop/main/install.sh | bash
+# From GitHub:     curl -fsSL https://raw.githubusercontent.com/Mahdiware/desk/main/install.sh | bash
 #
-# The authoritative repository is Mahdiware/cloudshell-desktop. Override with
-# CSD_REPOSITORY (owner/repo) or CSD_ARCHIVE_URL when using a fork/mirror.
+# The authoritative repository is Mahdiware/desk. Override with
+# DESK_REPOSITORY (owner/repo) or DESK_ARCHIVE_URL when using a fork/mirror.
 
 set -Eeuo pipefail
 
-readonly APP_NAME="Cloud Shell Desktop"
+readonly APP_NAME="Desk"
+
+# Installations made before the rename may still export CSD_* variables. Keep
+# them working for one release cycle; DESK_* always wins.
+for _pair in \
+    DESK_REF:CSD_REF \
+    DESK_ARCHIVE_URL:CSD_ARCHIVE_URL \
+    DESK_ARCHIVE_SHA256:CSD_ARCHIVE_SHA256 \
+    DESK_PREFIX:CSD_PREFIX \
+    DESK_BIN_DIR:CSD_BIN_DIR; do
+    _current="${_pair%%:*}"
+    _legacy="${_pair#*:}"
+    if [[ -n "${!_legacy:-}" ]] && ! [[ -v "$_current" ]]; then
+        printf -v "$_current" '%s' "${!_legacy}"
+    fi
+done
 
 # Accept either an owner/repo slug or a full GitHub URL from the environment
 # and normalize it to the slug used by the archive URL below.
-CSD_REPOSITORY="${CSD_REPOSITORY:-${CSD_REPOSITORY_SLUG:-${CSD_REPOSITORY_URL:-Mahdiware/cloudshell-desktop}}}"
-CSD_REPOSITORY="${CSD_REPOSITORY#https://github.com/}"
-CSD_REPOSITORY="${CSD_REPOSITORY%.git}"
-CSD_REPOSITORY="${CSD_REPOSITORY%/}"
-CSD_REF="${CSD_REF:-main}"
-PREFIX="${CSD_PREFIX:-${XDG_DATA_HOME:-$HOME/.local/share}/cloudshell-desktop}"
-BIN_DIR="${CSD_BIN_DIR:-$HOME/.local/bin}"
-CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/cloudshell-desktop"
+DESK_REPOSITORY="${DESK_REPOSITORY:-${DESK_REPOSITORY_SLUG:-${DESK_REPOSITORY_URL:-Mahdiware/desk}}}"
+DESK_REPOSITORY="${DESK_REPOSITORY#https://github.com/}"
+DESK_REPOSITORY="${DESK_REPOSITORY%.git}"
+DESK_REPOSITORY="${DESK_REPOSITORY%/}"
+DESK_REF="${DESK_REF:-main}"
+PREFIX="${DESK_PREFIX:-${XDG_DATA_HOME:-$HOME/.local/share}/desk}"
+BIN_DIR="${DESK_BIN_DIR:-$HOME/.local/bin}"
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/desk"
+LEGACY_PREFIX="${XDG_DATA_HOME:-$HOME/.local/share}/cloudshell-desktop"
+LEGACY_LINK="$BIN_DIR/cloudshell-desktop"
 
 DO_UPDATE=0
 YES=0
@@ -57,11 +74,11 @@ Options:
   -h, --help        Show this help
 
 Environment:
-  CSD_REPOSITORY    owner/repository for piped installs (default: Mahdiware/cloudshell-desktop)
-  CSD_REF           Branch or tag to download (default: main)
-  CSD_ARCHIVE_URL   Full tarball URL, overrides CSD_REPOSITORY/CSD_REF
-  CSD_ARCHIVE_SHA256  Expected sha256 of downloaded tarball (optional)
-  CSD_PREFIX        Same as --prefix
+  DESK_REPOSITORY    owner/repository for piped installs (default: Mahdiware/desk)
+  DESK_REF           Branch or tag to download (default: main)
+  DESK_ARCHIVE_URL   Full tarball URL, overrides DESK_REPOSITORY/DESK_REF
+  DESK_ARCHIVE_SHA256  Expected sha256 of downloaded tarball (optional)
+  DESK_PREFIX        Same as --prefix
 EOF
 }
 
@@ -83,7 +100,10 @@ validate_prefix() {
     [[ -n "$PREFIX" && "$PREFIX" != "/" && "$PREFIX" != "$HOME" ]] || die "unsafe install prefix: $PREFIX"
     resolved="$(realpath -m -- "$PREFIX")"
     [[ "$resolved" != "/" && "$resolved" != "$HOME" ]] || die "unsafe install prefix: $resolved"
-    [[ "$resolved" == */cloudshell-desktop* ]] || die "prefix must be a dedicated cloudshell-desktop directory"
+    case "$resolved" in
+        */desk|*/desk/*) ;;
+        *) die "prefix must be a dedicated desk directory" ;;
+    esac
 }
 
 require_tools() {
@@ -114,8 +134,9 @@ detect_local_source() {
 
 verify_source_tree() {
     local dir="$1" f
-    for f in install.sh uninstall.sh bin/cloudshell-desktop lib/core.sh \
-             lib/cli.sh config/defaults.conf README.md LICENSE; do
+    for f in install.sh uninstall.sh bin/desk lib/core.sh \
+             lib/compat-env.sh lib/migration.sh lib/cli.sh \
+             config/defaults.conf README.md LICENSE; do
         [[ -f "$dir/$f" ]] || die "source tree is incomplete: missing $f"
     done
 }
@@ -123,21 +144,21 @@ verify_source_tree() {
 download_source() {
     local url archive extracted
     SOURCE_DIR=""
-    TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/cloudshell-desktop-install.XXXXXXXX")"
+    TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/desk-install.XXXXXXXX")"
     archive="$TMP_DIR/source.tar.gz"
-    if [[ -n "${CSD_ARCHIVE_URL:-}" ]]; then
-        url="$CSD_ARCHIVE_URL"
+    if [[ -n "${DESK_ARCHIVE_URL:-}" ]]; then
+        url="$DESK_ARCHIVE_URL"
     else
-        [[ "$CSD_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die \
-            "CSD_REPOSITORY is not a valid owner/repository slug: $CSD_REPOSITORY"
-        url="https://github.com/${CSD_REPOSITORY}/archive/refs/heads/${CSD_REF}.tar.gz"
+        [[ "$DESK_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die \
+            "DESK_REPOSITORY is not a valid owner/repository slug: $DESK_REPOSITORY"
+        url="https://github.com/${DESK_REPOSITORY}/archive/refs/heads/${DESK_REF}.tar.gz"
     fi
     printf 'Downloading source: %s\n' "$url"
     curl -fsSL --retry 3 --connect-timeout 10 --max-time 300 \
         --proto '=https' --proto-redir '=https' "$url" -o "$archive" || die "download failed"
 
-    if [[ -n "${CSD_ARCHIVE_SHA256:-}" ]]; then
-        printf '%s  %s\n' "$CSD_ARCHIVE_SHA256" "$archive" | sha256sum --check --status \
+    if [[ -n "${DESK_ARCHIVE_SHA256:-}" ]]; then
+        printf '%s  %s\n' "$DESK_ARCHIVE_SHA256" "$archive" | sha256sum --check --status \
             || die "archive checksum mismatch"
         printf 'Archive checksum verified.\n'
     fi
@@ -172,16 +193,22 @@ main() {
     local mode
     SOURCE_DIR="$(detect_local_source)"
     if [[ -n "$SOURCE_DIR" ]]; then
-        # `cloudshell-desktop update` execs the installer from inside the
-        # installed prefix. Copying that directory onto itself would delete
-        # the source before tar could read it.
+        # `desk update` runs the installer from inside the installed prefix.
+        # That copy cannot be its own source, so fetch the release instead.
         local src_real prefix_real
         src_real="$(realpath -m -- "$SOURCE_DIR")"
         prefix_real="$(realpath -m -- "$PREFIX")"
-        [[ "$src_real" != "$prefix_real" ]] || die \
-            "refusing to update from the installation directory itself; run install.sh from a source checkout or set CSD_ARCHIVE_URL"
-        mode="local checkout"
-        verify_source_tree "$SOURCE_DIR"
+        if [[ "$src_real" == "$prefix_real" ]]; then
+            if (( ! DO_UPDATE )); then
+                die "refusing to update from the installation directory itself; run install.sh from a source checkout or set DESK_ARCHIVE_URL"
+            fi
+            SOURCE_DIR=""
+            mode="GitHub source"
+            download_source
+        else
+            mode="local checkout"
+            verify_source_tree "$SOURCE_DIR"
+        fi
     else
         mode="GitHub source"
         download_source
@@ -202,34 +229,45 @@ main() {
         fi
     fi
 
-    TMP_DIR="${TMP_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/cloudshell-desktop-install.XXXXXXXX")}"
+    TMP_DIR="${TMP_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/desk-install.XXXXXXXX")}"
     backup_config
 
     printf 'Installing from %s into %s\n' "$mode" "$PREFIX"
     rm -rf -- "$PREFIX"
     mkdir -p "$PREFIX"
     tar -cf - --exclude='./.git' -C "$SOURCE_DIR" . | tar -xf - -C "$PREFIX"
-    chmod 0755 "$PREFIX/bin/cloudshell-desktop" "$PREFIX/uninstall.sh" "$PREFIX/install.sh"
+    chmod 0755 "$PREFIX/bin/desk" "$PREFIX/uninstall.sh" "$PREFIX/install.sh"
 
     restore_config
 
     if (( ! NO_LINK )); then
         mkdir -p "$BIN_DIR"
-        ln -sfn "$PREFIX/bin/cloudshell-desktop" "$BIN_DIR/cloudshell-desktop"
-        printf 'Executable link: %s/cloudshell-desktop\n' "$BIN_DIR"
+        ln -sfn "$PREFIX/bin/desk" "$BIN_DIR/desk"
+        printf 'Executable link: %s/desk\n' "$BIN_DIR"
+        # An existing PATH entry from the previous installation keeps working,
+        # but `desk` is the canonical command from now on.
+        if [[ -L "$LEGACY_LINK" ]]; then
+            case "$(readlink "$LEGACY_LINK")" in
+                "$LEGACY_PREFIX"/*|"$PREFIX"/*)
+                    ln -sfn "$PREFIX/bin/desk" "$LEGACY_LINK"
+                    printf 'Legacy link now points to desk: %s\n' "$LEGACY_LINK"
+                    ;;
+            esac
+        fi
     fi
 
-    local version
-    version="$(bash "$PREFIX/bin/cloudshell-desktop" version 2>/dev/null | head -1 || printf 'unknown')"
-    printf '\n%s\n' "$version"
+    local version_output version
+    version_output="$(bash "$PREFIX/bin/desk" version 2>/dev/null || true)"
+    version="${version_output%%$'\n'*}"
+    printf '\n%s\n' "${version:-unknown}"
     printf 'Installed to:     %s\n' "$PREFIX"
     printf 'Configuration:    %s\n' "$CONFIG_DIR"
     printf 'User config kept: %s\n' "$([[ -n "$BACKUP_DIR" ]] && printf yes || printf 'no prior config')"
     case ":$PATH:" in
         *":$BIN_DIR:"*) ;;
-        *) printf '\nAdd %s to your PATH to use cloudshell-desktop directly.\n' "$BIN_DIR" ;;
+        *) printf '\nAdd %s to your PATH to use desk directly.\n' "$BIN_DIR" ;;
     esac
-    printf '\nNext: cloudshell-desktop install --desktop xfce --remote selkies\n'
+    printf '\nNext: desk install --desktop xfce --remote selkies\n'
 }
 
 main

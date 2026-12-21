@@ -7,20 +7,20 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034
 
-if [[ -n "${CSD_CLI_LOADED:-}" ]]; then return 0; fi
-CSD_CLI_LOADED=1
+if [[ -n "${DESK_CLI_LOADED:-}" ]]; then return 0; fi
+DESK_CLI_LOADED=1
 
 # `config validate` must be able to inspect an invalid file, so config loading
 # is skipped for that one command.
-: "${CSD_CONFIG_VALIDATE_MODE:=0}"
+: "${DESK_CONFIG_VALIDATE_MODE:=0}"
 
 usage() {
     cat <<EOF
-${CSD_APP_NAME} ${CSD_VERSION}
-Copyright (c) 2026 ${CSD_AUTHOR} - MIT License
+${DESK_APP_NAME} ${DESK_VERSION}
+Copyright (c) 2026 ${DESK_AUTHOR} - MIT License
 
 Usage:
-  cloudshell-desktop [GLOBAL OPTIONS] COMMAND [ARGS]
+  desk [GLOBAL OPTIONS] COMMAND [ARGS]
 
 Commands:
   install                  Install desktops, remote backend and applications
@@ -32,6 +32,7 @@ Commands:
   status                   Show session status
   logs                     Show setup and session logs
   doctor                   Diagnose platform, configuration and services
+  resolution [WxH]         Show or change the VNC desktop resolution
   version                  Show version and attribution
   help                     Show this help
   backup [-o ARCHIVE]      Back up configuration and state (logs excluded)
@@ -74,7 +75,7 @@ Commands:
   config edit              Edit configuration with \$EDITOR
   config reset             Restore defaults (keeps a timestamped backup)
   config validate [FILE]   Validate a config file without modifying it
-  password rotate [TARGET] Regenerate the Selkies/VNC password (selkies|vnc)
+  password rotate [TARGET] Regenerate a password (selkies|vnc|novnc)
 
 Global options:
   --config FILE            Use an alternative config file
@@ -87,11 +88,16 @@ Global options:
 
 Install/start options:
   --desktop NAME[,NAME...] Select desktop provider(s)
-  --remote NAME            Select remote backend
-  --port PORT              Web preview / Selkies / noVNC port (1024-65535)
+  --remote NAME            Select remote backend (selkies|vnc|novnc)
+  --port PORT              Primary port for the selected backend:
+                           VNC port for --remote vnc, web/preview port for
+                           selkies and novnc (1024-65535)
+  --vnc-port PORT          Explicit raw VNC port (1024-65535)
+  --web-port PORT          Explicit noVNC web port (1024-65535)
   --fps FPS                Initial frame rate (8-60)
   --bitrate KBPS           Initial video bitrate (100-1000000)
   --resolution WxH         Desktop resolution (e.g. 1280x720)
+  --scroll-interval MS     Wheel-burst window in ms (0-250, 0 disables)
   --preset NAME            low-bandwidth | balanced | high-quality
   --with-app NAME          Add an application from the provider registry
   --no-chrome              Do not install Google Chrome
@@ -106,14 +112,18 @@ Package add options:
   [--options '--no-install-recommends' ] [--post-install LOCAL_FILE] [--force]
 
 Examples:
-  cloudshell-desktop install --desktop xfce --remote selkies --port 6077
-  cloudshell-desktop install --desktop openbox --remote vnc --preset low-bandwidth
-  cloudshell-desktop desktop install xfce,openbox
-  cloudshell-desktop remote select vnc
-  cloudshell-desktop package add --name example --url https://example.com/example_amd64.deb --sha256 <64-hex>
-  cloudshell-desktop package install example
-  cloudshell-desktop start --yes
-  cloudshell-desktop doctor
+  desk install --desktop xfce --remote selkies --port 6077
+  desk install --desktop xfce --remote vnc --port 6077
+  desk install --desktop xfce --remote novnc \\
+      --vnc-port 5901 --web-port 6077 --resolution 1920x1080
+  desk resolution 1920x1080
+  desk install --desktop openbox --remote vnc --preset low-bandwidth
+  desk desktop install xfce,openbox
+  desk remote select vnc
+  desk package add --name example --url https://example.com/example_amd64.deb --sha256 <64-hex>
+  desk package install example
+  desk start --yes
+  desk doctor
 
 Exit codes:
   0 success  1 error  2 usage  3 config  4 platform  5 privilege
@@ -130,11 +140,11 @@ cli_need_value() {
 }
 
 cli_load() {
-    if (( CSD_CONFIG_VALIDATE_MODE )); then
+    if (( DESK_CONFIG_VALIDATE_MODE )); then
         config_init_keys || exit "$EX_CONFIG"
     else
         cfg_load || {
-            log_error "configuration could not be loaded: $CSD_CONFIG_FILE"
+            log_error "configuration could not be loaded: $DESK_CONFIG_FILE"
             exit "$EX_CONFIG"
         }
     fi
@@ -157,6 +167,7 @@ cli_dispatch() {
         status)    session_status "$@" ;;
         logs)      cmd_logs ;;
         doctor)    cmd_doctor ;;
+        resolution) cmd_resolution "$@" ;;
         backup)    cmd_backup "$@" ;;
         restore)   cmd_restore "$@" ;;
         security)
@@ -198,7 +209,7 @@ cli_dispatch() {
             ;;
         *)
             log_error "unknown command: $cmd"
-            printf "Run 'cloudshell-desktop help' for usage.\n" >&2
+            printf "Run 'desk help' for usage.\n" >&2
             return "$EX_USAGE"
             ;;
     esac
@@ -209,15 +220,15 @@ cli_main() {
     local cmd="" opt
     declare -A overrides=()
     local -a rest=()
-    local preset=""
+    local preset="" primary_port=""
     local remove_chrome=0 remove_opencode=0 no_theme=0
-    : "${CSD_CONFIG_FILE:=$CSD_CONFIG_DIR/cloudshell-desktop.conf}"
+    : "${DESK_CONFIG_FILE:=$DESK_CONFIG_DIR/desk.conf}"
 
     # Detect `config validate` before strict loading (it inspects bad files).
     local -a raw_args=("$@") ri
     for (( ri = 0; ri < ${#raw_args[@]} - 1; ri++ )); do
         if [[ "${raw_args[ri]}" == config && "${raw_args[ri+1]}" == validate ]]; then
-            CSD_CONFIG_VALIDATE_MODE=1
+            DESK_CONFIG_VALIDATE_MODE=1
             break
         fi
     done
@@ -225,11 +236,11 @@ cli_main() {
     while (( $# )); do
         opt="$1"
         case "$opt" in
-            --config)       cli_need_value "$opt" "$#"; CSD_CONFIG_FILE="$2"; shift 2 ;;
-            -v|--verbose)   CSD_VERBOSE=1; shift ;;
-            -q|--quiet)     CSD_QUIET=1; shift ;;
-            -y|--yes)       CSD_NONINTERACTIVE=1; shift ;;
-            --no-color)     CSD_NO_COLOR=1; shift ;;
+            --config)       cli_need_value "$opt" "$#"; DESK_CONFIG_FILE="$2"; shift 2 ;;
+            -v|--verbose)   DESK_VERBOSE=1; shift ;;
+            -q|--quiet)     DESK_QUIET=1; shift ;;
+            -y|--yes)       DESK_NONINTERACTIVE=1; shift ;;
+            --no-color)     DESK_NO_COLOR=1; shift ;;
             -V|--version)
                 # `package add --version TAG` must reach the subcommand.
                 if [[ -n "$cmd" ]]; then rest+=("$opt"); else cmd="version"; fi
@@ -241,16 +252,19 @@ cli_main() {
                 ;;
             --desktop)      cli_need_value "$opt" "$#"; overrides[DESKTOP]="$2"; shift 2 ;;
             --remote)       cli_need_value "$opt" "$#"; overrides[REMOTE]="$2"; shift 2 ;;
-            --port)         cli_need_value "$opt" "$#"; overrides[PORT]="$2"; shift 2 ;;
+            --port)         cli_need_value "$opt" "$#"; primary_port="$2"; shift 2 ;;
+            --vnc-port)     cli_need_value "$opt" "$#"; overrides[VNC_PORT]="$2"; shift 2 ;;
+            --web-port)     cli_need_value "$opt" "$#"; overrides[PORT]="$2"; shift 2 ;;
             --fps)          cli_need_value "$opt" "$#"; overrides[FPS]="$2"; shift 2 ;;
             --bitrate)      cli_need_value "$opt" "$#"; overrides[BITRATE]="$2"; shift 2 ;;
             --resolution)   cli_need_value "$opt" "$#"; overrides[RESOLUTION]="$2"; shift 2 ;;
+            --scroll-interval) cli_need_value "$opt" "$#"; overrides[SCROLL_INTERVAL_MS]="$2"; shift 2 ;;
             --preset)       cli_need_value "$opt" "$#"; preset="$2"; shift 2 ;;
             --with-app)     cli_need_value "$opt" "$#"; rest+=("__app__$2"); shift 2 ;;
             --no-chrome)    remove_chrome=1; shift ;;
             --no-opencode)  remove_opencode=1; shift ;;
             --no-theme)     no_theme=1; shift ;;
-            --no-start)     CSD_DO_START=0; shift ;;
+            --no-start)     DESK_DO_START=0; shift ;;
             --help-package) usage | sed -n '/Package add options:/,/Examples:/p'; return 0 ;;
             --)
                 shift
@@ -276,14 +290,33 @@ cli_main() {
     done
 
     logging_init_colors
+    desk_migrate_legacy_install
     cli_load
 
     # Validation mode dispatches directly; an invalid file must not be
     # overwritten by override handling or preset application.
-    if (( CSD_CONFIG_VALIDATE_MODE )); then
+    if (( DESK_CONFIG_VALIDATE_MODE )); then
         cli_dispatch "$cmd" "${rest[@]}"
         return $?
     fi
+
+    # --port means the primary port of the selected backend: the raw VNC port
+    # for `vnc`, the web/preview port for `selkies` and `novnc`. It is never
+    # silently reinterpreted as a noVNC port. Explicit flags win over --port.
+    local remote_choice="${overrides[REMOTE]:-$(cfg_get REMOTE)}"
+    if [[ -n "$primary_port" ]]; then
+        if [[ -z "${overrides[VNC_PORT]:-}" && "$remote_choice" == "vnc" ]]; then
+            overrides[VNC_PORT]="$primary_port"
+        elif [[ -z "${overrides[PORT]:-}" ]]; then
+            overrides[PORT]="$primary_port"
+        fi
+    fi
+    # The backend selection also fixes web behaviour, so a stale VNC_WEB=true
+    # from an older config cannot start a web listener in VNC-only mode.
+    case "$remote_choice" in
+        vnc)   overrides[VNC_WEB]=false ;;
+        novnc) overrides[VNC_WEB]=true ;;
+    esac
 
     if [[ -n "$preset" ]]; then
         preset_apply "$preset" || return "$EX_CONFIG"
@@ -322,5 +355,9 @@ cli_main() {
     (( no_theme )) && cfg_set THEME ""
 
     [[ -n "$cmd" ]] || cmd="install"
+    # Port/mode flags given to start or restart must survive later restarts.
+    if (( ${#overrides[@]} )) && { [[ "$cmd" == start ]] || [[ "$cmd" == restart ]]; }; then
+        cfg_save || return "$EX_CONFIG"
+    fi
     cli_dispatch "$cmd" "${rest[@]}"
 }

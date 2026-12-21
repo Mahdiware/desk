@@ -9,16 +9,16 @@
 
 # shellcheck shell=bash
 
-if [[ -n "${CSD_APPLICATIONS_LOADED:-}" ]]; then return 0; fi
-CSD_APPLICATIONS_LOADED=1
+if [[ -n "${DESK_APPLICATIONS_LOADED:-}" ]]; then return 0; fi
+DESK_APPLICATIONS_LOADED=1
 
-declare -ga CSD_APP_IDS=()
+declare -ga DESK_APP_IDS=()
 
 applications_init() {
     local file id fn
-    CSD_APP_IDS=()
+    DESK_APP_IDS=()
     shopt -s nullglob
-    for file in "$CSD_ROOT"/modules/applications/*.sh; do
+    for file in "$DESK_ROOT"/modules/applications/*.sh; do
         id="$(basename "$file" .sh)"
         validate_identifier "$id" || {
             log_error "invalid application provider filename: $(basename "$file")"
@@ -32,14 +32,14 @@ applications_init() {
                 return 1
             fi
         done
-        CSD_APP_IDS+=("$id")
+        DESK_APP_IDS+=("$id")
     done
     shopt -u nullglob
 }
 
 app_is_supported() {
     local want="$1" id
-    for id in "${CSD_APP_IDS[@]}"; do
+    for id in "${DESK_APP_IDS[@]}"; do
         [[ "$id" == "$want" ]] && return 0
     done
     return 1
@@ -66,7 +66,7 @@ app_configure() {
 apps_list() {
     local id state
     printf '%-12s %-14s %s\n' "APPLICATION" "STATE" "DESCRIPTION"
-    for id in "${CSD_APP_IDS[@]}"; do
+    for id in "${DESK_APP_IDS[@]}"; do
         if "app_${id}_check" >/dev/null 2>&1; then
             state="installed"
         else
@@ -79,10 +79,10 @@ apps_list() {
 # Ensure a private temp directory exists for metadata downloads (JSON, sums).
 app_tmp_file() {
     local name="$1"
-    if [[ -z "${CSD_TMP_DIR:-}" || ! -d "${CSD_TMP_DIR}" ]]; then
+    if [[ -z "${DESK_TMP_DIR:-}" || ! -d "${DESK_TMP_DIR}" ]]; then
         make_temp_dir >/dev/null
     fi
-    printf '%s/%s\n' "$CSD_TMP_DIR" "$name"
+    printf '%s/%s\n' "$DESK_TMP_DIR" "$name"
 }
 
 # ---------------------------------------------------------------------------
@@ -94,19 +94,19 @@ app_tmp_file() {
 # failed, interrupted or terminated installation never leaves a DEB behind.
 # ---------------------------------------------------------------------------
 
-declare -ga CSD_DEB_TMP_DIRS=()
-CSD_DEB_TMP_DIR=""
+declare -ga DESK_DEB_TMP_DIRS=()
+DESK_DEB_TMP_DIR=""
 
 # Create (once per process) a dedicated DEB staging directory.
 app_deb_tmp_dir() {
     local dir
-    dir="$(mktemp -d "${TMPDIR:-/tmp}/cloudshell-desktop-debs.XXXXXXXX")"
+    dir="$(mktemp -d "${TMPDIR:-/tmp}/desk-debs.XXXXXXXX")"
     chmod 700 "$dir"
-    if (( ${#CSD_DEB_TMP_DIRS[@]} == 0 )); then
-        csd_register_cleanup "_csd_remove_deb_tmp_dirs"
+    if (( ${#DESK_DEB_TMP_DIRS[@]} == 0 )); then
+        desk_register_cleanup "_desk_remove_deb_tmp_dirs"
     fi
-    CSD_DEB_TMP_DIRS+=("$dir")
-    CSD_DEB_TMP_DIR="$dir"
+    DESK_DEB_TMP_DIRS+=("$dir")
+    DESK_DEB_TMP_DIR="$dir"
     log_debug "DEB staging directory created: $dir"
     printf '%s\n' "$dir"
 }
@@ -118,33 +118,33 @@ app_deb_tmp_dir() {
 # registration would be lost and the directory would leak.
 app_deb_tmp_file() {
     local name="$1"
-    if [[ -z "${CSD_DEB_TMP_DIR:-}" || ! -d "$CSD_DEB_TMP_DIR" ]]; then
+    if [[ -z "${DESK_DEB_TMP_DIR:-}" || ! -d "$DESK_DEB_TMP_DIR" ]]; then
         log_error "DEB staging directory is not initialized (internal error)"
         return 1
     fi
-    printf '%s/%s\n' "$CSD_DEB_TMP_DIR" "$name"
+    printf '%s/%s\n' "$DESK_DEB_TMP_DIR" "$name"
 }
 
 # Remove every DEB staging directory created by this process. Guard the path
 # so a shared directory or a directory we did not create is never removed.
-_csd_remove_deb_tmp_dirs() {
+_desk_remove_deb_tmp_dirs() {
     local dir
-    for dir in "${CSD_DEB_TMP_DIRS[@]:-}"; do
-        if [[ -n "$dir" && -d "$dir" && "$dir" == */cloudshell-desktop-debs.* \
+    for dir in "${DESK_DEB_TMP_DIRS[@]:-}"; do
+        if [[ -n "$dir" && -d "$dir" && "$dir" == */desk-debs.* \
               && "$dir" != "${TMPDIR:-/tmp}" ]]; then
             rm -rf -- "$dir" || true
             log_debug "DEB staging directory removed: $dir"
         fi
     done
-    CSD_DEB_TMP_DIRS=()
-    CSD_DEB_TMP_DIR=""
+    DESK_DEB_TMP_DIRS=()
+    DESK_DEB_TMP_DIR=""
     return 0
 }
 
 # Remove the current DEB staging directory immediately after a successful
 # install; the EXIT hook remains as a backstop for failures/interrupts.
 app_deb_cleanup() {
-    _csd_remove_deb_tmp_dirs
+    _desk_remove_deb_tmp_dirs
 }
 
 # Determine whether the Chromium/Electron sandbox can work here. The setuid
@@ -164,7 +164,7 @@ app_sandbox_available() {
 # Return the sandbox flag for a generated wrapper according to APP_SANDBOX.
 app_sandbox_flags() {
     local mode
-    mode="${CSD_CFG[APP_SANDBOX]:-auto}"
+    mode="${DESK_CFG[APP_SANDBOX]:-auto}"
     case "$mode" in
         always) printf -- '--no-sandbox' ;;
         never)  printf '' ;;
@@ -193,9 +193,9 @@ app_write_wrapper() {
     local name="$1" binary="$2" extra_flags="$3"
     local sandbox_flags
     sandbox_flags="$(app_sandbox_flags)"
-    local template="$CSD_ROOT/templates/wrappers/browser-wrapper.in"
-    local env_template="$CSD_ROOT/templates/wrappers/session-env.in"
-    local dest="$CSD_USER_HOME/.local/bin/$name"
+    local template="$DESK_ROOT/templates/wrappers/browser-wrapper.in"
+    local env_template="$DESK_ROOT/templates/wrappers/session-env.in"
+    local dest="$DESK_USER_HOME/.local/bin/$name"
     mkdir -p "${dest%/*}"
     python3 - "$template" "$env_template" "$dest" "$binary" "$extra_flags" "$sandbox_flags" <<'PY'
 import shlex
@@ -205,10 +205,10 @@ with open(template, encoding="utf-8") as fh:
     text = fh.read()
 with open(env_template, encoding="utf-8") as fh:
     env_block = fh.read().rstrip("\n")
-text = text.replace("__CSD_SESSION_ENV__", env_block)
-text = text.replace("__CSD_BIN__", shlex.quote(binary))
-text = text.replace("__CSD_SANDBOX_FLAGS__", sandbox)
-text = text.replace("__CSD_EXTRA_FLAGS__", flags)
+text = text.replace("__DESK_SESSION_ENV__", env_block)
+text = text.replace("__DESK_BIN__", shlex.quote(binary))
+text = text.replace("__DESK_SANDBOX_FLAGS__", sandbox)
+text = text.replace("__DESK_EXTRA_FLAGS__", flags)
 with open(dest, "w", encoding="utf-8") as fh:
     fh.write(text)
 PY
@@ -222,7 +222,7 @@ PY
 # actions keep working. Args: PATTERN WRAPPER DEST_DIR ONLY_FIRST (legacy).
 app_rewrite_desktop_entries() {
     local pattern="$1" wrapper="$2" dest_dir="$3" only_first="${4:-0}" file
-    local src_dir="${CSD_APP_DESKTAPPS_DIR:-/usr/share/applications}"
+    local src_dir="${DESK_APP_DESKTAPPS_DIR:-/usr/share/applications}"
     mkdir -p "$dest_dir"
     local -a files=()
     shopt -s nullglob
@@ -267,8 +267,8 @@ PY
 # the given application. Used by reinstall/repair to avoid stale launchers.
 app_remove_launchers() {
     local name="$1"
-    local wrapper="$CSD_USER_HOME/.local/bin/$name"
-    local dir="$CSD_USER_HOME/.local/share/applications"
+    local wrapper="$DESK_USER_HOME/.local/bin/$name"
+    local dir="$DESK_USER_HOME/.local/share/applications"
     rm -f -- "$wrapper"
     [[ -d "$dir" ]] || return 0
     python3 - "$dir" "$wrapper" <<'PY'
@@ -293,14 +293,17 @@ PY
 
 # Managed PATH/alias block in ~/.bashrc, idempotent and safely bounded.
 app_write_bashrc_block() {
-    local rc="$CSD_USER_HOME/.bashrc"
-    local begin="# >>> cloudshell-desktop managed block >>>"
-    local end="# <<< cloudshell-desktop managed block <<<"
-    local bin_dir="$CSD_USER_HOME/.local/bin"
-    python3 - "$rc" "$begin" "$end" "$bin_dir" <<'PY'
+    local rc="$DESK_USER_HOME/.bashrc"
+    local begin="# >>> desk managed block >>>"
+    local end="# <<< desk managed block <<<"
+    # Blocks written by the previous release are replaced, not duplicated.
+    local old_begin="# >>> cloudshell-desktop managed block >>>"
+    local old_end="# <<< cloudshell-desktop managed block <<<"
+    local bin_dir="$DESK_USER_HOME/.local/bin"
+    python3 - "$rc" "$begin" "$end" "$old_begin" "$old_end" "$bin_dir" <<'PY'
 import os
 import sys
-path, begin, end, bin_dir = sys.argv[1:]
+path, begin, end, old_begin, old_end, bin_dir = sys.argv[1:]
 try:
     with open(path, encoding="utf-8") as fh:
         lines = fh.readlines()
@@ -309,16 +312,16 @@ except FileNotFoundError:
 out, skipping = [], False
 for line in lines:
     stripped = line.rstrip("\n")
-    if stripped == begin:
+    if stripped in (begin, old_begin):
         skipping = True
         continue
     if skipping:
-        if stripped == end:
+        if stripped in (end, old_end):
             skipping = False
         continue
     out.append(line)
 if skipping:
-    raise SystemExit("unclosed cloudshell-desktop block in .bashrc; refusing to rewrite")
+    raise SystemExit("unclosed desk block in .bashrc; refusing to rewrite")
 while out and not out[-1].strip():
     out.pop()
 if out:
@@ -337,7 +340,7 @@ PY
 # Application lifecycle: state tracking, reinstall/repair and graphical launch
 # ---------------------------------------------------------------------------
 
-app_state_dir()      { printf '%s/apps\n' "$CSD_STATE_DIR"; }
+app_state_dir()      { printf '%s/apps\n' "$DESK_STATE_DIR"; }
 app_state_file()     { printf '%s/%s.state\n'     "$(app_state_dir)" "$1"; }
 app_log_file()       { printf '%s/%s.log\n'       "$(app_state_dir)" "$1"; }
 app_progress_file()  { printf '%s/%s.inprogress\n' "$(app_state_dir)" "$1"; }
@@ -388,6 +391,34 @@ app_process_pattern() {
     fi
 }
 
+# Optional per-provider post-install verification. Downloading a DEB and
+# writing a launcher is not proof that the real application is installed:
+# providers such as opencode define app_<id>_verify_installed to check the
+# installed package, the executable and the desktop entry. The generic
+# fallback checks the executable and generated wrapper.
+app_verify_installed() {
+    local id="$1" bin
+    local fn="app_${id}_verify_installed"
+    if declare -F "$fn" >/dev/null 2>&1; then
+        "$fn" >/dev/null 2>&1
+        return $?
+    fi
+    bin="$(app_binary "$id" 2>/dev/null || true)"
+    [[ -n "$bin" && -x "$bin" ]] || return 1
+    [[ -x "$DESK_USER_HOME/.local/bin/$id" ]]
+}
+
+# Short label for `status` and `doctor`.
+app_installed_label() {
+    case "$(app_health "$1" 2>/dev/null || true)" in
+        healthy|installed) printf 'Installed' ;;
+        in-progress)       printf 'In progress' ;;
+        broken)            printf 'Broken (launcher or executable missing)' ;;
+        failed)            printf 'Failed (see apps status)' ;;
+        *)                 printf 'Not installed' ;;
+    esac
+}
+
 # Classify an application: healthy | broken | not installed | in-progress |
 # failed | installed (present but untracked). A dpkg record alone is not enough.
 app_health() {
@@ -395,7 +426,7 @@ app_health() {
     [[ -f "$(app_progress_file "$id")" ]] && { printf 'in-progress\n'; return 0; }
     state="$(app_read_state_field "$id" STATE 2>/dev/null || true)"
     bin="$(app_binary "$id" 2>/dev/null || true)"
-    wrapper="$CSD_USER_HOME/.local/bin/$id"
+    wrapper="$DESK_USER_HOME/.local/bin/$id"
     if [[ -z "$bin" || ! -x "$bin" ]]; then
         case "$state" in
             installed|healthy) printf 'broken\n' ;;
@@ -406,6 +437,13 @@ app_health() {
     fi
     if [[ ! -x "$wrapper" ]]; then
         printf 'broken\n'; return 0
+    fi
+    if ! app_verify_installed "$id"; then
+        case "$state" in
+            failed) printf 'failed\n' ;;
+            *)      printf 'broken\n' ;;
+        esac
+        return 0
     fi
     case "$state" in
         installed|healthy) printf 'healthy\n' ;;
@@ -425,6 +463,10 @@ apps_install_one() {
         rc=$?
     fi
     app_clear_inprogress "$id"
+    if (( rc == 0 )) && ! app_verify_installed "$id"; then
+        log_error "$id post-install verification failed; refusing to report success"
+        rc="$EX_PACKAGE"
+    fi
     if (( rc == 0 )); then
         version="$(pkg_installed_version "$(app_package_name "$id")" 2>/dev/null || true)"
         app_write_state "$id" installed "$version" install
@@ -468,13 +510,13 @@ apps_repair_one() {
         pkg="$(app_package_name "$id")"
         log_warn "$id executable is missing; attempting dpkg repair for $pkg"
         pkg_repair_dpkg || {
-            log_error "automatic repair is unsafe or unavailable; reinstall with: cloudshell-desktop apps reinstall $id"
+            log_error "automatic repair is unsafe or unavailable; reinstall with: desk apps reinstall $id"
             app_write_state "$id" failed "" repair
             return "$EX_PACKAGE"
         }
         bin="$(app_binary "$id" 2>/dev/null || true)"
         [[ -n "$bin" && -x "$bin" ]] || {
-            log_error "executable still missing after dpkg repair; reinstall with: cloudshell-desktop apps reinstall $id"
+            log_error "executable still missing after dpkg repair; reinstall with: desk apps reinstall $id"
             app_write_state "$id" failed "" repair
             return "$EX_PACKAGE"
         }
@@ -521,7 +563,7 @@ apps_launch_one() {
     app_is_supported "$id" || { log_error "unknown application: $id"; return "$EX_USAGE"; }
     bin="$(app_binary "$id" 2>/dev/null || true)"
     if [[ -z "$bin" || ! -x "$bin" ]]; then
-        log_error "$id executable not found; run: cloudshell-desktop apps reinstall $id"
+        log_error "$id executable not found; run: desk apps reinstall $id"
         return "$EX_PACKAGE"
     fi
     if ! app_session_environment_ready; then
@@ -534,7 +576,7 @@ apps_launch_one() {
         printf '%s is already running; not starting a duplicate (use --force to override)\n' "$id"
         return 0
     fi
-    target="$CSD_USER_HOME/.local/bin/$id"
+    target="$DESK_USER_HOME/.local/bin/$id"
     [[ -x "$target" ]] || target="$bin"
     private_dir "$(app_state_dir)"
     log="$(app_log_file "$id")"
@@ -575,7 +617,7 @@ apps_status_one() {
     version="$(pkg_installed_version "$(app_package_name "$id")" 2>/dev/null || true)"
     case "$state" in
         healthy)    detail="package $version, launcher and executable present" ;;
-        installed)  detail="present but not tracked by cloudshell-desktop" ;;
+        installed)  detail="present but not tracked by desk" ;;
         broken)     detail="executable or launcher is missing/corrupt" ;;
         "not installed") detail="no executable found" ;;
         failed)     detail="last operation failed; see apps logs or reinstall" ;;
@@ -593,7 +635,7 @@ cmd_apps() {
             if (( $# )); then
                 for id in "$@"; do apps_status_one "$id" || rc=$?; done
             else
-                for id in "${CSD_APP_IDS[@]}"; do apps_status_one "$id" || rc=$?; done
+                for id in "${DESK_APP_IDS[@]}"; do apps_status_one "$id" || rc=$?; done
             fi
             ;;
         install|reinstall|repair|logs)

@@ -6,7 +6,7 @@ a vulnerability, see [SECURITY.md](../SECURITY.md) at the repository root.
 ## Privilege model
 
 - All application logic runs as the invoking user.
-- Elevation is requested only for APT operations through `csd_sudo()`, which
+- Elevation is requested only for APT operations through `desk_sudo()`, which
   uses one of: direct execution (already root), `sudo -n`, or interactive
   `sudo`. Noninteractive runs never prompt and fail with exit code `5`.
 - Generated launch wrappers, themes and session files are written under the
@@ -42,6 +42,10 @@ directories with mode `0700`.
   it keeps the default loopback binding.
 - VNC binds to `127.0.0.1` by default and requires a password. Binding to
   `0.0.0.0` warns; unauthenticated VNC on `0.0.0.0` is refused.
+- In VNC + noVNC mode, websockify binds the web port on all interfaces so cloud
+  preview proxies can reach it. The noVNC page has no additional login; the VNC
+  password is the only authentication. Do not expose that port beyond the
+  preview proxy.
 - `ORIGIN`/`SELKIES_ALLOWED_ORIGINS` restrict cross-site WebSocket use.
 - Explicit opt-outs (`SELKIES_AUTH=none`, `VNC_AUTH=none`) are permitted but
   produce prominent warnings. A cloud preview proxy is not a substitute for
@@ -51,7 +55,7 @@ directories with mode `0700`.
   use more; Selkies passwords are 24 hex characters.
 - `password rotate TARGET` regenerates a password file and warns that a
   running session must be restarted (with `--restart` this is done for you).
-- `cloudshell-desktop security audit` reports file modes, auth/exposure
+- `desk security audit` reports file modes, auth/exposure
   settings, origin policy, download policy, wrapper flags and uninstaller
   guards; it exits non-zero only on a confirmed failure.
 - `desktop select` and `remote select` stop an active session before changing
@@ -72,7 +76,7 @@ directories with mode `0700`.
 Generated Chrome and OpenCode wrappers restore the active desktop session's
 `DISPLAY`, `XAUTHORITY` and `DBUS_SESSION_BUS_ADDRESS` when an app is launched
 from the CLI, so the same wrapper works from the desktop menu, the command line
-and `cloudshell-desktop apps launch`.
+and `desk apps launch`.
 
 `APP_SANDBOX=auto` (the default) probes unprivileged user namespaces with a
 non-destructive `unshare --user --map-root-user` test:
@@ -93,7 +97,7 @@ low-risk `--disable-dev-shm-usage` flag is kept because containers often have a
 very small `/dev/shm`. Desktop-entry overrides live in
 `~/.local/share/applications` only; no system-wide sandbox setting is changed.
 
-DEBs are downloaded into a unique mode-0700 `/tmp/cloudshell-desktop-debs.*`
+DEBs are downloaded into a unique mode-0700 `/tmp/desk-debs.*`
 directory, validated, installed through APT, and removed on success, failure
 or interruption. No downloaded DEB is kept in the project or home directory.
 

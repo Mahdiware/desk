@@ -7,16 +7,16 @@ do **not** share startup assumptions.
 ## Commands
 
 ```bash
-cloudshell-desktop remote list
-cloudshell-desktop remote install selkies
-cloudshell-desktop remote select vnc
-cloudshell-desktop remote configure
-cloudshell-desktop remote validate
-cloudshell-desktop remote test selkies   # non-destructive checks
-cloudshell-desktop start | stop | restart | status
-cloudshell-desktop session info
-cloudshell-desktop perf 5
-cloudshell-desktop password rotate [selkies|vnc]
+desk remote list
+desk remote install selkies
+desk remote select vnc
+desk remote configure
+desk remote validate
+desk remote test selkies   # non-destructive checks
+desk start | stop | restart | status
+desk session info
+desk perf 5
+desk password rotate [selkies|vnc|novnc]
 ```
 
 `status` and `stop` act on the backend selected in config. `remote select` and
@@ -35,7 +35,7 @@ Session startup:
 - runs `selkies session --session=<desktop> --port=<PORT>`;
 - `--public` when `SELKIES_PUBLIC=true` (needed for Web Preview);
 - basic authentication is **on** by default: a random 24-byte hex password is
-  generated once into `~/.local/state/cloudshell-desktop/selkies-password`
+  generated once into `~/.local/state/desk/selkies-password`
   (mode `0600`) and passed via `--basic-auth-password-file`, so it never
   appears in the process list or logs;
 - origin restriction uses `ORIGIN` when set, otherwise the Cloud Shell
@@ -53,7 +53,7 @@ Lifecycle: the session runs in its own `setsid` process group; the PGID is
 recorded in `selkies.pgid`. Shutdown sends TERM to the group and only sends
 KILL after re-checking that the group still contains a Selkies process.
 
-Logs: `~/.local/state/cloudshell-desktop/selkies.log`.
+Logs: `~/.local/state/desk/selkies.log`.
 
 ### Cloud Shell Web Preview
 
@@ -65,22 +65,81 @@ URL when `WEB_HOST` is present.
 Forward the configured port. `GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN` is used
 to build the printed URL when available.
 
-## VNC
+## VNC and VNC + noVNC
 
-`modules/remote/vnc.sh` installs `xvfb`, `x11vnc`, `xauth` and, when
-`VNC_WEB=true`, `websockify` and `novnc`.
+These are two explicit modes backed by one session implementation in
+`lib/vnc-common.sh`:
+
+| Mode | Command | What starts |
+|---|---|---|
+| VNC only | `--remote vnc --port 6077` | Xvfb + desktop + `x11vnc` on **6077**; no web listener |
+| VNC + noVNC | `--remote novnc --vnc-port 5901 --web-port 6077` | the same VNC server on **5901** plus websockify/noVNC on **6077** |
+
+`--port` is the primary port of the selected backend: the raw VNC port for
+`vnc`, the web port for `novnc` and `selkies`. `--vnc-port` and `--web-port`
+are explicit and win over `--port`. Selecting a mode also fixes `VNC_WEB`
+(`false` for `vnc`, `true` for `novnc`), so a stale setting cannot start an
+unexpected listener. In noVNC mode the two ports must differ.
+
+`VNC_BIND` controls the raw RFB listener only. websockify listens on the web
+port on all interfaces so that Cloud Shell Web Preview and Codespaces port
+forwarding can reach it; the noVNC page itself has no separate login, so the
+VNC password is the only access control. Keep the web port unexposed at the
+network edge unless that is intended.
+
+`modules/remote/vnc.sh` installs `xvfb`, `x11vnc`, `xauth`.
+`modules/remote/novnc.sh` installs those plus `websockify` and `novnc`.
 
 Startup generates a small session script in state dir that:
 
 1. starts `Xvfb <VNC_DISPLAY> -screen 0 <RESOLUTION>x<COLOR_DEPTH> -nolisten tcp`;
 2. launches the selected desktop session binary on that display;
-3. starts `x11vnc` on `VNC_PORT`, bound to `VNC_BIND`, with a password file;
-4. starts `x11vnc` with `-rfbauth` on `VNC_PORT`, bound with `-listen` (or
-   `-6 -listen6 ::1`), not the unsupported `-bind` option;
-5. optionally runs `websockify --web=/usr/share/novnc <PORT> 127.0.0.1:<VNC_PORT>`.
+3. starts `x11vnc` on `VNC_PORT`, bound to `VNC_BIND`, with `-rfbauth`;
+4. in noVNC mode only, runs
+   `websockify --web=/usr/share/novnc <PORT> 127.0.0.1:<VNC_PORT>`.
 
 The script starts a private session bus with `dbus-launch` so the desktop does
 not attach to another running session manager.
+
+Both listeners are verified with `ss` and their owning process group before
+startup reports success. `status` re-checks them on every call and refuses to
+report "Running" for a port that is not actually held by the session.
+
+### Vertical scrolling
+
+**Root cause.** x11vnc does not duplicate wheel events. A minimal RFB client
+that sends three button-4 PointerEvents to x11vnc produces exactly three
+ButtonPress events on the X display, and x11vnc's source injects one XTEST
+button event per client button event. The excessive speed comes from viewers
+such as RealVNC Viewer turning one physical wheel gesture into a *burst* of
+several Button4/Button5 events; each event scrolls several lines in browsers,
+terminals and file managers. No X11 or XFCE setting multiplies the scroll on
+this stack, and pointer acceleration is unrelated.
+
+**Preferred fix (source, client-side).** Configure the viewer so it emits one
+event per gesture. `templates/client/vncviewer.conf.in` contains the exact
+parameters and where to install them:
+
+- macOS: `ScrollWheelAccel=FALSE` (ignore the OS scroll-speed setting);
+- Windows: raise `ScrollWheelThreshold` above its default `120`;
+- optional, only if the burst remains: a small `PointerEventInterval`.
+
+Apply these on the machine running RealVNC Viewer (Linux/macOS:
+`~/.vnc/config.d/vncviewer`; Windows: `HKCU\Software\RealVNC\vncviewer` or
+Preferences > Expert), then restart the viewer. These settings are documented
+from RealVNC's parameter reference; they could not be exercised here because
+RealVNC Viewer is not installed in this environment.
+
+**Server-side helper (experimental, off by default).** `SCROLL_INTERVAL_MS`
+(default `0`) starts `lib/wheel-normalizer.py` in the VNC session script. It is
+**not recommended**: every grab-based implementation tested on the real
+viewer → x11vnc → X11 path swallowed wheel events. A controlled RFB diagnostic
+showed three wheel clicks reaching an X11 application as 3 events with the
+helper disabled, but only 2 with it enabled at 12 ms and 60 ms, for both
+Button4 and Button5. That is a scrolling regression, so the default is `0`
+(raw forwarding). If you still opt in, verify it with your own viewer first;
+the helper releases its grabs on exit and X releases them on client
+disconnect. No pointer acceleration setting is ever changed.
 
 The password is generated once as exactly 8 alphanumeric characters (the RFB
 protocol truncates passwords to 8 bytes), stored obfuscated via
@@ -92,7 +151,13 @@ to a log. `password rotate vnc` regenerates both files.
 Shell and Codespaces port forwarding. Binding to `0.0.0.0` is allowed with a
 warning, but unauthenticated VNC on `0.0.0.0` is refused.
 
-Logs: `~/.local/state/cloudshell-desktop/vnc.log`.
+`desk resolution 1920x1080` validates the geometry, persists it
+and restarts a live VNC session so Xvfb is recreated with the new screen size.
+`status`, `resolution` and `doctor` report the geometry actually observed on
+the running display (via xrandr or the Xvfb command line).
+
+Logs: `~/.local/state/desk/vnc.log` (both modes share the one
+VNC session).
 
 ## Authentication summary
 
@@ -108,10 +173,12 @@ desktop. Keep auth enabled unless you have another access-control layer.
 
 ## Port conflicts
 
-Both backends call `port_available_for_session()`. If the port is owned by an
-unrelated process, startup fails with the PIDs and `ss` output. The tool never
-kills that process. Choose another port (`--port`, `VNC_PORT`) or stop the
-owner yourself.
+All backends call `port_available_for_session()`. In noVNC mode both the VNC
+and web ports are checked. If a port is owned by an unrelated process, startup
+fails with the PIDs and `ss` output. The tool never kills that process. Choose
+another port (`--vnc-port`, `--web-port`, or `--port`) or stop the owner
+yourself. Restart (`stop` then `start`) reuses the saved ports; no flag is
+needed after an environment restart.
 
 ## Adding a backend
 

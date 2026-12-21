@@ -13,7 +13,7 @@
 readonly PKG_MANIFEST_KEYS="ID DESCRIPTION SOURCE URL REPO VERSION ASSET ARCHITECTURES SHA256 DEPENDS INSTALL_OPTIONS POST_INSTALL"
 
 pkg_manifest_path() {
-    printf '%s/%s.conf\n' "$CSD_PACKAGES_DIR" "$1"
+    printf '%s/%s.conf\n' "$DESK_PACKAGES_DIR" "$1"
 }
 
 pkg_manifest_parse() {
@@ -96,11 +96,11 @@ pkg_manifest_validate() {
 pkg_manifest_write() {
     local -n _pmw="$1"
     local file key tmp
-    private_dir "$CSD_PACKAGES_DIR"
+    private_dir "$DESK_PACKAGES_DIR"
     file="$(pkg_manifest_path "${_pmw[ID]}")"
-    tmp="$(mktemp "${CSD_PACKAGES_DIR}/.manifest.XXXXXX")"
+    tmp="$(mktemp "${DESK_PACKAGES_DIR}/.manifest.XXXXXX")"
     {
-        printf '# Cloud Shell Desktop custom package manifest\n'
+        printf '# Desk custom package manifest\n'
         for key in $PKG_MANIFEST_KEYS; do
             [[ -n "${_pmw[$key]:-}" ]] && printf '%s=%s\n' "$key" "${_pmw[$key]}"
         done
@@ -114,6 +114,12 @@ package_add() {
     local name="" description="" url="" repo="" version="latest" asset="" arch=""
     local sha="" depends="" options="" hook="" force=0
     while (( $# )); do
+        case "$1" in
+            --name|--description|--url|--repo|--version|--asset|--arch|\
+            --sha256|--depends|--options|--post-install)
+                [[ $# -ge 2 ]] || { log_error "$1 requires a value"; return "$EX_USAGE"; }
+                ;;
+        esac
         case "$1" in
             --name)        name="${2-}"; shift 2 ;;
             --description) description="${2-}"; shift 2 ;;
@@ -193,11 +199,11 @@ package_install_named() {
                 github_select_asset "$json" "$arch" "${m[ASSET]:-}" 1 "$meta" || return "$EX_DOWNLOAD"
             fi
             read_release_meta "$meta" || return "$EX_DOWNLOAD"
-            tag="$CSD_RELEASE_TAG" asset="$CSD_RELEASE_ASSET" url="$CSD_RELEASE_URL"
-            digest="$CSD_RELEASE_DIGEST"
-            if [[ -n "$CSD_RELEASE_SUMS_URL" ]]; then
+            tag="$DESK_RELEASE_TAG" asset="$DESK_RELEASE_ASSET" url="$DESK_RELEASE_URL"
+            digest="$DESK_RELEASE_DIGEST"
+            if [[ -n "$DESK_RELEASE_SUMS_URL" ]]; then
                 sums="$(app_tmp_file "${id}-SHA256SUMS")"
-                http_get "$CSD_RELEASE_SUMS_URL" "$sums" || return "$EX_DOWNLOAD"
+                http_get "$DESK_RELEASE_SUMS_URL" "$sums" || return "$EX_DOWNLOAD"
             fi
             ;;
         url)
@@ -256,8 +262,8 @@ package_install_named() {
             log_warn "post-install hook present but ALLOW_POST_INSTALL_HOOKS=false; skipped"
         else
             local hook="${m[POST_INSTALL]}"
-            if [[ "$hook" == *"://"* || "$hook" != "$CSD_PACKAGES_DIR/"* || ! -f "$hook" ]]; then
-                log_error "post-install hook must be a local file under $CSD_PACKAGES_DIR"
+            if [[ "$hook" == *"://"* || "$hook" != "$DESK_PACKAGES_DIR/"* || ! -f "$hook" ]]; then
+                log_error "post-install hook must be a local file under $DESK_PACKAGES_DIR"
                 return "$EX_CONFIG"
             fi
             log_warn "running local post-install hook as $(id -un): $hook"
@@ -271,10 +277,10 @@ package_install_named() {
 
 package_list() {
     local file id source version arch sha
-    private_dir "$CSD_PACKAGES_DIR"
+    private_dir "$DESK_PACKAGES_DIR"
     printf '%-18s %-8s %-12s %-12s %s\n' "ID" "SOURCE" "VERSION" "ARCH" "CHECK"
     shopt -s nullglob
-    for file in "$CSD_PACKAGES_DIR"/*.conf; do
+    for file in "$DESK_PACKAGES_DIR"/*.conf; do
         id="$(basename "$file" .conf)"
         source="$(awk -F= '$1=="SOURCE" {print $2}' "$file")"
         version="$(awk -F= '$1=="VERSION" {print $2}' "$file")"
@@ -341,7 +347,7 @@ package_update_named() {
     fi
     github_select_asset "$json" "$arch" "${m[ASSET]:-}" "$allow_pre" "$meta" || return "$EX_DOWNLOAD"
     read_release_meta "$meta" || return "$EX_DOWNLOAD"
-    new_tag="$CSD_RELEASE_TAG" new_asset="$CSD_RELEASE_ASSET"
+    new_tag="$DESK_RELEASE_TAG" new_asset="$DESK_RELEASE_ASSET"
     current="${m[VERSION]:-latest}"
 
     if [[ "$current" == latest ]]; then

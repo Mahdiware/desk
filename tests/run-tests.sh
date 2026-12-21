@@ -12,8 +12,8 @@ cd "$ROOT"
 
 if command -v shellcheck >/dev/null 2>&1; then
     printf 'ShellCheck: '
-    if shellcheck -x install.sh uninstall.sh cloudshell-desktop.sh \
-        bin/cloudshell-desktop lib/*.sh modules/*/*.sh tests/*.sh; then
+    if shellcheck -x install.sh uninstall.sh \
+        bin/desk lib/*.sh modules/*/*.sh tests/*.sh; then
         printf 'clean\n'
     else
         printf 'FAILED\n'
@@ -24,8 +24,8 @@ else
 fi
 
 printf 'Bash syntax: '
-for file in install.sh uninstall.sh cloudshell-desktop.sh \
-    bin/cloudshell-desktop lib/*.sh modules/*/*.sh tests/*.sh; do
+for file in install.sh uninstall.sh \
+    bin/desk lib/*.sh modules/*/*.sh tests/*.sh; do
     bash -n "$file" || exit 1
 done
 printf 'clean\n'

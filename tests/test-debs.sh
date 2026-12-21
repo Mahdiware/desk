@@ -11,38 +11,38 @@ export TMPDIR="$TEST_TMP"
 
 test_deb_dir_is_private_and_unique() {
     app_deb_tmp_dir >/dev/null
-    local d="$CSD_DEB_TMP_DIR"
-    assert_contains "$d" "/cloudshell-desktop-debs."
+    local d="$DESK_DEB_TMP_DIR"
+    assert_contains "$d" "/desk-debs."
     assert_eq "700" "$(stat -c '%a' "$d")"
     assert_true test -d "$d"
     local other
     other="$(mktemp -d "${TMPDIR}/unrelated.XXXXXX")"
     app_deb_tmp_dir >/dev/null
-    assert_ne "$d" "$CSD_DEB_TMP_DIR"
+    assert_ne "$d" "$DESK_DEB_TMP_DIR"
     assert_true test -d "$other"
     rm -rf -- "$other"
 }
 
 test_deb_tmp_file_requires_initialization() {
-    local saved="$CSD_DEB_TMP_DIR"
-    CSD_DEB_TMP_DIR=""
+    local saved="$DESK_DEB_TMP_DIR"
+    DESK_DEB_TMP_DIR=""
     assert_false app_deb_tmp_file sample.deb
-    CSD_DEB_TMP_DIR="$saved"
-    assert_eq "$CSD_DEB_TMP_DIR/sample.deb" "$(app_deb_tmp_file sample.deb)"
+    DESK_DEB_TMP_DIR="$saved"
+    assert_eq "$DESK_DEB_TMP_DIR/sample.deb" "$(app_deb_tmp_file sample.deb)"
 }
 
 test_explicit_cleanup_removes_only_own_dirs() {
     local unrelated
     unrelated="$(mktemp -d "${TMPDIR}/unrelated.XXXXXX")"
     app_deb_tmp_dir >/dev/null
-    local own="$CSD_DEB_TMP_DIR"
+    local own="$DESK_DEB_TMP_DIR"
     printf 'payload' >"$own/app.deb"
     app_deb_cleanup
     assert_false test -d "$own"
     assert_true test -d "$unrelated"
-    assert_eq "" "$CSD_DEB_TMP_DIR"
+    assert_eq "" "$DESK_DEB_TMP_DIR"
     # shellcheck disable=SC2153  # declared in lib/applications.sh
-    assert_eq "0" "${#CSD_DEB_TMP_DIRS[@]}"
+    assert_eq "0" "${#DESK_DEB_TMP_DIRS[@]}"
     rm -rf -- "$unrelated"
 }
 
@@ -50,10 +50,10 @@ test_cleanup_after_simulated_failed_install() {
     # A failed install must not keep the downloaded DEB: the EXIT hook removes
     # every staging directory created by this process.
     local out
-    out="$(HOME="$TEST_TMP" CSD_USER_HOME="$TEST_TMP" TMPDIR="$TEST_TMP" \
+    out="$(HOME="$TEST_TMP" DESK_USER_HOME="$TEST_TMP" TMPDIR="$TEST_TMP" \
         XDG_CONFIG_HOME="$TEST_TMP/.config" XDG_STATE_HOME="$TEST_TMP/.local/state" \
-        CSD_CONFIG_FILE="$TEST_TMP/.config/cloudshell-desktop/cloudshell-desktop.conf" \
-        CSD_NONINTERACTIVE=1 CSD_NO_COLOR=1 bash -c '
+        DESK_CONFIG_FILE="$TEST_TMP/.config/desk/desk.conf" \
+        DESK_NONINTERACTIVE=1 DESK_NO_COLOR=1 bash -c '
         set -Eeuo pipefail
         cd "$1"
         source lib/core.sh
@@ -65,19 +65,19 @@ test_cleanup_after_simulated_failed_install() {
         printf not-a-deb >"$f"
         printf "%s\n" "$f"
         exit 7
-    ' _ "$CSD_ROOT" 2>/dev/null)" || true
+    ' _ "$DESK_ROOT" 2>/dev/null)" || true
     [[ -n "$out" ]]
     assert_false test -e "$out"
-    assert_eq "0" "$(find "$TEST_TMP" -maxdepth 1 -type d -name 'cloudshell-desktop-debs.*' | wc -l)"
+    assert_eq "0" "$(find "$TEST_TMP" -maxdepth 1 -type d -name 'desk-debs.*' | wc -l)"
 }
 
 test_cleanup_on_interrupt_uses_exit_hook() {
     # core.sh converts INT/TERM to a normal exit, which runs cleanup hooks.
     local out
-    out="$(HOME="$TEST_TMP" CSD_USER_HOME="$TEST_TMP" TMPDIR="$TEST_TMP" \
+    out="$(HOME="$TEST_TMP" DESK_USER_HOME="$TEST_TMP" TMPDIR="$TEST_TMP" \
         XDG_CONFIG_HOME="$TEST_TMP/.config" XDG_STATE_HOME="$TEST_TMP/.local/state" \
-        CSD_CONFIG_FILE="$TEST_TMP/.config/cloudshell-desktop/cloudshell-desktop.conf" \
-        CSD_NONINTERACTIVE=1 CSD_NO_COLOR=1 bash -c '
+        DESK_CONFIG_FILE="$TEST_TMP/.config/desk/desk.conf" \
+        DESK_NONINTERACTIVE=1 DESK_NO_COLOR=1 bash -c '
         set -Eeuo pipefail
         cd "$1"
         source lib/core.sh
@@ -87,7 +87,7 @@ test_cleanup_on_interrupt_uses_exit_hook() {
         app_deb_tmp_dir >/dev/null
         printf "%s\n" "$(app_deb_tmp_file interrupted.deb)"
         kill -INT $$
-    ' _ "$CSD_ROOT" 2>/dev/null)" || true
+    ' _ "$DESK_ROOT" 2>/dev/null)" || true
     [[ -n "$out" ]]
     assert_false test -e "$out"
 }

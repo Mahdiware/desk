@@ -20,7 +20,7 @@ desktop_xfce_packages() {
         curl ca-certificates openssl
         pulseaudio pulseaudio-utils
         greybird-gtk-theme elementary-xfce-icon-theme
-        iproute2 xdg-utils python3
+        iproute2 xdg-utils python3 python3-xlib
     )
     local -a extra=()
     local value

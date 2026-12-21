@@ -1,268 +1,232 @@
-# Cloud Shell Desktop
+# Desk
 
-**A modular, user-space Linux desktop installation and management toolkit for Google Cloud Shell, GitHub Codespaces, and similar containers.**
+Desk turns a Debian/Ubuntu-compatible cloud container into a browser-accessible
+Linux desktop. It installs a desktop environment and a remote-access backend,
+then runs the session as an ordinary user-space process — no systemd, no daemon
+and no GPU required.
 
-Version 1.0.0 · Author: **Mohamed Abdifatah Jama (Mahdiware)** · License: **MIT**
+Desk is a single command, `desk`, with no background service of its own. Its
+configuration is a strict `KEY=VALUE` file that is parsed rather than sourced,
+and all generated state stays in the invoking user's XDG directories.
 
-> Repository: **https://github.com/Mahdiware/cloudshell-desktop**. This is the
-> authoritative upstream used by `install.sh`, release discovery and all
-> self-update instructions. Forks can override `CSD_REPOSITORY` /
-> `CSD_REPOSITORY_URL`.
+Version 1.0.0 · Author: Mohamed Abdifatah Jama (Mahdiware) · License: MIT
+· Repository: <https://github.com/Mahdiware/desk>
 
----
+## What it solves
 
-## Introduction
-
-Cloud Shell Desktop turns a Debian/Ubuntu-compatible cloud container into a
-usable browser-accessible Linux desktop. It installs a desktop environment, a
-remote-access backend, useful applications, a dark theme, and launch wrappers,
-then manages the desktop session as an ordinary **user-space process** — no
-systemd or GPU required.
-
-The project began as a single script. It is now a small framework: providers
-(desktops, remote backends, applications, themes) are separate modules with
-explicit interfaces, configuration is validated data rather than executed
-shell code, and the CLI has consistent commands and exit codes.
+Cloud Shell, Codespaces and similar containers give you a shell and a web
+preview mechanism, but no persistent graphical desktop. Desk fills that gap:
+it provisions XFCE or Openbox, starts a remote backend, installs a small set of
+applications, and keeps the session under control across environment restarts.
+Every operation runs as the invoking user; elevation is requested only for APT.
 
 ## Features
 
-- Two desktop providers: **XFCE** and **Openbox**; select one or both.
-- Two independent remote backends: **Selkies** (WebRTC/WebSocket streaming)
-  and **VNC** (Xvfb + x11vnc, optional noVNC browser access).
-- Google Chrome and OpenCode Desktop installers with safe launch wrappers.
-- Greybird dark GTK/Xfce theme, applied idempotently.
-- Configurable port, FPS, bitrate, resolution, encoding, origin and resource
-  presets (`low-bandwidth`, `balanced`, `high-quality`).
-- Custom DEB package manager for GitHub Releases and direct URLs, with
-  architecture validation, SHA-256 verification and APT dependency resolution.
-- Platform detection (distribution, architecture, container, Cloud Shell,
-  Codespaces, systemd, GPU, CPU and memory) with honest capability reporting.
-- Reliable process-group session lifecycle: stale PID detection, PGID reuse
-  checks, graceful shutdown and forced termination only after re-validation.
-- **Never kills an unrelated process that occupies a port.**
-- `start`, `stop`, `restart`, `status`, `logs`, `doctor`, `version`, `help`.
-- Management: `backup`, `restore`, `security audit`, `session info`, `perf`,
-  `config validate`, `password rotate`, `desktop test`, `remote test`,
-  `package update`.
-- ShellCheck-clean Bash, 212 automated assertions, failure-injection tests,
-  and CI workflow templates.
+- Desktop environments: XFCE and Openbox, installable individually or together.
+- Remote backends: Selkies (WebRTC), raw VNC, and VNC with a noVNC browser
+  frontend. Each has its own validated configuration and process lifecycle.
+- User-space session management with process groups, stale-PID checks and
+  graceful shutdown. A port owned by an unrelated process is reported, never
+  killed.
+- Strict configuration parsing, resource presets and validated CLI overrides.
+- Chrome and OpenCode Desktop launch wrappers that restore the active session's
+  display and D-Bus environment.
+- Optional Greybird dark theme and a custom DEB package manager for GitHub
+  Releases or direct URLs, with architecture, checksum and APT checks.
+- Commands for lifecycle, diagnostics, backups, security audit and application
+  repair. See `desk help` for the full list.
 
 ## Supported environments
 
 | Environment | Notes |
 |---|---|
-| Google Cloud Shell | Debian/Ubuntu-compatible, ephemeral, passwordless sudo, `WEB_HOST` enables Web Preview, no systemd, no GPU assumed |
-| GitHub Codespaces | Ubuntu containers, port forwarding via `GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN`, no systemd assumed |
-| Other Debian/Ubuntu containers | Works when dpkg/apt and passwordless sudo (or root) are available |
+| Google Cloud Shell | Debian/Ubuntu-compatible; Web Preview exposes the configured port; no systemd assumed |
+| GitHub Codespaces | Ubuntu containers; port forwarding via `GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN` |
+| Other Debian/Ubuntu containers | Require `dpkg`/APT and either root or usable `sudo` |
 
-Bash 4.4+ and Python 3 are required. Architecture support: `amd64` and `arm64`.
-
-## Architecture overview
-
-```
-bin/cloudshell-desktop          entrypoint: resolve root, load libs, dispatch CLI
-lib/                            shared libraries (config, platform, downloads,
-                                packages, network, process, services, registries)
-modules/desktops/               provider modules: xfce.sh, openbox.sh
-modules/remote/                 backend modules: selkies.sh, vnc.sh
-modules/applications/           chrome.sh, opencode.sh
-modules/themes/                 greybird-dark.sh
-modules/packages/               custom-debs.sh (package command implementation)
-config/                         defaults, presets and component catalog
-templates/                      generated wrappers and desktop autostart files
-tests/                          isolated, non-destructive test suite
-docs/                           task-focused documentation
-```
-
-Providers are discovered from `modules/**/*.sh`; adding a provider does not
-require editing the CLI. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for the
-exact function contracts.
+Requirements: Bash 4.4+, Python 3, `curl`, `tar`, `sha256sum`, `coreutils`,
+`ss`, and an `amd64` or `arm64` host. Other distributions are not supported
+because installation goes through APT. Browser-side WebRTC playback has not
+been benchmarked; Selkies streaming works on the browsers available in the
+supported environments, with client-negotiated resolution by default.
 
 ## Installation
 
-### From a local checkout
+From a checkout:
 
 ```bash
-git clone https://github.com/Mahdiware/cloudshell-desktop.git
-cd cloudshell-desktop
+git clone https://github.com/Mahdiware/desk.git
+cd desk
 ./install.sh
 ```
 
-`install.sh` copies the project to
-`~/.local/share/cloudshell-desktop`, links
-`~/.local/bin/cloudshell-desktop`, and preserves
-`~/.config/cloudshell-desktop`. Use `./install.sh --update` to replace an
-existing installation.
-
-### From GitHub (after configuring the repository)
+From GitHub:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Mahdiware/cloudshell-desktop/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Mahdiware/desk/main/install.sh | bash
 ```
 
-This uses the repository default automatically. Set `CSD_REPOSITORY` (or
-`CSD_ARCHIVE_URL`) only when installing from a fork or mirror. Full details:
-[docs/INSTALLATION.md](docs/INSTALLATION.md).
+The installer copies the project to `~/.local/share/desk`, creates
+`~/.local/bin/desk` and preserves `~/.config/desk`. Add `~/.local/bin` to
+`PATH` if it is not already there. Use `./install.sh --update` or
+`desk update` to replace an installation. Override the source with
+`DESK_REPOSITORY`, `DESK_REF` or `DESK_ARCHIVE_URL` when installing from a
+fork. Full details are in [docs/INSTALLATION.md](docs/INSTALLATION.md).
 
-### Quick start
+Users upgrading from the previous project name are covered in
+[docs/MIGRATION.md](docs/MIGRATION.md): existing configuration, package
+manifests and state are imported automatically on first run.
+
+## Quick start
 
 ```bash
-# Google Cloud Shell / Codespaces: full XFCE + Selkies, then start
-cloudshell-desktop install --desktop xfce --remote selkies --port 6077
+# XFCE with Selkies, then start the session
+desk install --desktop xfce --remote selkies --port 6077
 
-# Low-memory container: Openbox + VNC with balanced preset
-cloudshell-desktop install --desktop openbox --remote vnc --preset low-bandwidth
+# Raw VNC only: --port is the RFB port, no web listener is started
+desk install --desktop xfce --remote vnc --port 6077
 
-# After an environment restart
-cloudshell-desktop start
-cloudshell-desktop status
+# VNC plus noVNC: separate RFB and web ports
+desk install --desktop xfce --remote novnc \
+    --vnc-port 5901 --web-port 6077 --resolution 1920x1080
+
+desk start
+desk status
 ```
 
-In Cloud Shell, open **Web Preview → Preview on port 6077**. In Codespaces,
-forward port 6077. The printed URL uses `WEB_HOST` or
-`GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN` when available.
+Open **Web Preview → Preview on port 6077** in Cloud Shell, or forward port
+6077 in Codespaces. After the environment restarts, `desk start` restores the
+saved ports and resolution. To change the virtual screen size later, run
+`desk resolution 1920x1080`; a live VNC session is restarted to apply it.
 
 ## Usage
 
 ```
-cloudshell-desktop install                    # install everything from config
-cloudshell-desktop update | uninstall
-cloudshell-desktop start | stop | restart | status | logs | doctor
-cloudshell-desktop version | help
-
-cloudshell-desktop desktop list | install xfce | select openbox | test xfce
-cloudshell-desktop remote list | install vnc | select selkies | test vnc
-cloudshell-desktop apps list | status | install ID | reinstall ID | repair ID
-cloudshell-desktop apps launch ID | logs ID
-cloudshell-desktop package add | install | update ID | list | show | remove
-cloudshell-desktop config show | set KEY=VALUE | edit | reset | validate
-cloudshell-desktop backup [-o ARCHIVE] | restore ARCHIVE
-cloudshell-desktop security audit | session info | perf [SECONDS]
-cloudshell-desktop password rotate [selkies|vnc]
+desk install                       install from the current configuration
+desk update | uninstall            manage this installation
+desk start | stop | restart        control the session
+desk status | logs | doctor        inspect the session and environment
+desk resolution [WxH]              show or set the virtual screen size
+desk version | help
+desk desktop list | install | select | test
+desk remote list | install | select | configure | validate | test | url
+desk apps list | status | install | reinstall | repair | launch | logs
+desk package add | install | update | list | show | remove
+desk config show | set | edit | reset | validate
+desk backup [-o FILE] | restore FILE
+desk security audit | session info | perf [SECONDS]
+desk password rotate [selkies|vnc|novnc]
 ```
 
-Install/start options include `--desktop`, `--remote`, `--port`, `--fps`,
-`--bitrate`, `--resolution`, `--preset`, `--with-app`, `--no-chrome`,
-`--no-opencode`, `--no-theme`, `--no-start`. Global options: `--config FILE`,
-`--verbose`, `--quiet`, `--yes`, `--no-color`.
+`--port` selects the primary port of the chosen backend: the RFB port for
+`vnc`, the web port for `selkies` and `novnc`. `--vnc-port` and `--web-port`
+are explicit and take precedence. `--no-chrome`, `--no-opencode`,
+`--with-app`, `--preset`, `--resolution` and `--no-start` are also accepted;
+run `desk help` for the complete option list. Global options include
+`--config FILE`, `--verbose`, `--quiet`, `--yes` and `--no-color`.
 
-Exit codes: `0` success, `1` error, `2` usage, `3` config, `4` platform,
-`5` privilege, `6` download, `7` package, `8` service, `130` interrupted.
+Exit codes: `0` success, `1` error, `2` usage, `3` configuration, `4` platform,
+`5` privilege, `6` download, `7` package, `8` service, `130` interrupt.
 
 ## Configuration
 
-Configuration is a strict `KEY=VALUE` file at
-`~/.config/cloudshell-desktop/cloudshell-desktop.conf`. It is **parsed, never
-sourced**, so shell metacharacters in values cannot execute. Defaults live in
-`config/defaults.conf`; presets in `config/presets.conf`.
+The user configuration lives at `~/.config/desk/desk.conf`. It is parsed as
+data, never executed as shell code, and is written with mode `0600`. Defaults
+are in `config/defaults.conf` and resource presets in `config/presets.conf`.
+Values are resolved in this order: CLI flag, user configuration, preset,
+built-in default.
 
 ```bash
-cloudshell-desktop config show
-cloudshell-desktop config set PORT=6080
-cloudshell-desktop config set PRESET=low-bandwidth
-cloudshell-desktop config edit
-cloudshell-desktop config reset
+desk config show
+desk config set PORT=6080
+desk config set PRESET=low-bandwidth
+desk config edit
+desk config reset
+desk --config /path/to/desk.conf config show
 ```
 
-Explicit CLI flags override the config for that run; user config overrides
-presets. `SELKIES_FIXED_RESOLUTION=true` makes Selkies honor `RESOLUTION` via
-its manual width/height settings; the default keeps client-negotiated
-resolution for mobile browsers. See [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+`RESOLUTION` sets the Xvfb screen used by VNC and noVNC. Selkies keeps
+client-negotiated resolution unless `SELKIES_FIXED_RESOLUTION=true`, which
+passes the configured width and height to the session. Every key, its default
+and its validation rules are documented in
+[docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
-## Custom DEB packages
+## Remote access
 
-Packages are defined without touching core source:
+Selkies requires a generated password by default; it is created once in the
+state directory with mode `0600` and passed to the session through a file, not
+on the command line. VNC uses an eight-character password, the RFB limit, and
+binds to `127.0.0.1` unless `VNC_BIND` is changed. Unauthenticated VNC on all
+interfaces is refused. Selecting `--remote vnc` sets `VNC_WEB=false`, and
+`--remote novnc` sets it to `true`, so switching modes cannot leave an old
+listener behind.
 
-```bash
-# GitHub Releases (latest stable asset chosen by architecture)
-cloudshell-desktop package add --name mytool --repo owner/repo \
-    --description 'My tool' --arch amd64,arm64
+Port conflicts are reported with the owning PIDs. Desk does not terminate a
+process it did not start. Details, including vertical scrolling in VNC modes,
+are in [docs/REMOTE-ACCESS.md](docs/REMOTE-ACCESS.md).
 
-# Pinned release and exact asset
-cloudshell-desktop package add --name mytool --repo owner/repo \
-    --version v1.2.0 --asset mytool_1.2.0_amd64.deb --sha256 <64-hex>
+## Applications and packages
 
-# Direct URL
-cloudshell-desktop package add --name example \
-    --url https://example.com/example_amd64.deb --sha256 <64-hex>
-
-cloudshell-desktop package install mytool
-cloudshell-desktop package list
-cloudshell-desktop package remove mytool
-```
-
-Each package checks architecture compatibility, verifies a SHA-256 checksum
-when available (and fails under `CHECKSUM_POLICY=require`), validates the DEB
-archive, installs with APT so dependencies resolve, and records the result.
+Chrome and OpenCode Desktop are installed and configured only when selected,
+and `--no-chrome` / `--no-opencode` / `--no-start` control that behaviour.
+Applications can be repaired or reinstalled without touching the desktop
+session. Additional packages are defined with `desk package add`, from a
+GitHub Release or a direct DEB URL, and are verified before APT installs them.
 See [docs/CUSTOM-PACKAGES.md](docs/CUSTOM-PACKAGES.md).
-
-## Security notes
-
-- Basic authentication is **enabled by default** for Selkies (generated
-  password, stored mode `0600`) and a password is required for VNC by default.
-  Selkies binds publicly only when `SELKIES_PUBLIC=true` (needed for web
-  preview); VNC binds to `127.0.0.1` by default.
-- Disabling authentication (`SELKIES_AUTH=none`, `VNC_AUTH=none`) is an explicit
-  opt-in and is warned about; unauthenticated VNC on `0.0.0.0` is refused.
-- A port conflict is reported with owning PIDs; unrelated processes are never
-  killed.
-- Generated Chrome/OpenCode wrappers use the normal OS sandbox by default
-  (`APP_SANDBOX=auto`). `--no-sandbox` is added **only** when unprivileged user
-  namespaces are actually unavailable, or when explicitly requested with
-  `APP_SANDBOX=always`. It weakens process isolation; see
-  [docs/SECURITY.md](docs/SECURITY.md). The system sandbox is never disabled
-  globally.
-- Wrappers restore `DISPLAY`, `XAUTHORITY` and `DBUS_SESSION_BUS_ADDRESS` from
-  the active session when launched from the CLI, so applications work from the
-  menu and the command line.
-- Post-install hooks are local files only, are opt-in via
-  `ALLOW_POST_INSTALL_HOOKS=true`, and run as the current user (never root).
-  No remote script is ever executed.
-
-See [docs/SECURITY.md](docs/SECURITY.md) and [SECURITY.md](SECURITY.md).
 
 ## Troubleshooting
 
-- `cloudshell-desktop doctor` prints detection, binaries, sessions, ports and
-  log locations.
-- `cloudshell-desktop logs` shows the setup log and both session logs.
-- If a port is busy, choose another with `--port` or stop the owning process
-  yourself; the tool will not do it for you.
-- Selkies in this container uses basic auth; read the password printed once at
-  `start` (it is never written to logs).
+```bash
+desk doctor        # platform, binaries, sessions, ports and log locations
+desk logs          # setup log and both session logs
+```
 
-More: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+If a port is busy, choose another with `--port`, `--vnc-port` or `--web-port`,
+or stop the owning process yourself. For Selkies, the password is printed once
+when the session starts and stored under `~/.local/state/desk`. Configuration
+can be inspected with `desk config show` and restored with `desk config reset`,
+which keeps a timestamped backup. More cases are covered in
+[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
-## Validation status
+## Uninstallation
 
-Capabilities are reported at the level they were actually verified:
+```bash
+desk uninstall              # removes the source tree and link, keeps user data
+desk uninstall --purge-config
+```
 
-| Area | Status |
-|---|---|
-| Static analysis and unit tests (302 assertions) | Tested locally with `make check` (ShellCheck 0.9.0, `bash -n`, 13 test files) |
-| Failure injection, mocked downloads, invalid manifests/checksums, stale PIDs, port conflicts, config migration, installer rollback | Integration-tested in an isolated temp home |
-| Selkies + XFCE and Selkies + Openbox: install of backend, auth, start, HTTP, WebSocket upgrade, browser client, resolution/fps/bitrate settings, graceful stop, restart | Integration-tested on Google Cloud Shell |
-| VNC + XFCE and VNC + Openbox: package install, Xvfb/desktop startup, RFB auth handshake, noVNC HTTP, graceful stop | Integration-tested on Google Cloud Shell |
-| Installer local checkout, `--update` config preservation, uninstall link safety | Integration-tested in isolated prefixes |
-| GitHub release asset discovery and direct-URL DEB install with SHA-256 | Tested against live GitHub API and Ubuntu archive; API error paths (404/403/network/invalid JSON) unit-tested |
-| Chrome and OpenCode: real DEB reinstall, launcher regeneration, graphical launch in XFCE + Selkies, page load and clean shutdown | Tested locally; see `docs/PRODUCTION-READINESS-REPORT.md` |
-| All four desktop/backend combinations (start, auth, HTTP, stop, no stale processes) | Tested locally on Ubuntu 24.04 / Cloud Shell container |
-| GitHub Codespaces, standard Ubuntu (non-Cloud-Shell), Debian | Not yet tested live; detection logic unit-tested with overrides |
-| Real mobile browsers, WebRTC media path, long-running stability/throughput benchmarks | Not yet tested |
+The first form preserves configuration, package manifests, state and generated
+browser wrappers. `--purge-config` removes the Desk configuration and state
+directories and their pre-rename equivalents. It never removes unrelated APT
+packages. See [docs/INSTALLATION.md](docs/INSTALLATION.md).
 
-See [docs/VALIDATION-REPORT.md](docs/VALIDATION-REPORT.md) for the commands,
-observed output and remaining limitations. Nothing in this repository has been
-published or pushed to GitHub.
+## Project layout
 
-## Project structure
+```
+bin/desk                  entry point: resolve root, load libraries, dispatch CLI
+lib/                      configuration, platform, process, network and commands
+lib/compat-env.sh         legacy CSD_* environment aliases
+lib/migration.sh          one-time import of pre-rename config and state
+modules/desktops/         xfce.sh, openbox.sh
+modules/remote/           selkies.sh, vnc.sh, novnc.sh
+modules/applications/     chrome.sh, opencode.sh
+modules/themes/           greybird-dark.sh
+modules/packages/         custom-debs.sh
+config/                   defaults, presets and component catalog
+templates/                generated wrappers and client settings
+tests/                    isolated, non-destructive test suite
+docs/                     task-focused documentation
+```
 
-See the tree above and [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Every module
-has one responsibility; there are no placeholder modules.
+Providers are discovered from `modules/**/*.sh`; adding one does not require
+changes to the CLI. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
-## Contributing
+## Development and tests
 
-Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) and
-[docs/TESTING.md](docs/TESTING.md). Run `make check test` before opening a PR.
+`make check` runs ShellCheck when installed, validates Bash syntax and runs
+the isolated test suite. CI workflows under `.github/workflows/` mirror those
+checks; their status is whatever the published repository reports. See
+[docs/TESTING.md](docs/TESTING.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

@@ -11,16 +11,16 @@ A clear and concise description of what went wrong.
 
 **Command and output**
 ```text
-cloudshell-desktop <command> <options>
+desk <command> <options>
 ```
 
 **Expected behaviour**
 
-**Environment (paste `cloudshell-desktop doctor` output, redact sensitive URLs)**
+**Environment (paste `desk doctor` output, redact sensitive URLs)**
 ```text
 ```
 
-**Relevant log lines (`cloudshell-desktop logs`)**
+**Relevant log lines (`desk logs`)**
 ```text
 ```
 

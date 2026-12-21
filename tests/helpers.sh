@@ -8,38 +8,42 @@
 # shellcheck disable=SC2034
 
 TESTS_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CSD_ROOT="$(cd -P "$TESTS_DIR/.." && pwd)"
-export CSD_ROOT
+DESK_ROOT="$(cd -P "$TESTS_DIR/.." && pwd)"
+export DESK_ROOT
 
-TEST_TMP="$(mktemp -d "${TMPDIR:-/tmp}/csd-tests.XXXXXXXX")"
-export CSD_USER_HOME="$TEST_TMP/home"
-export XDG_CONFIG_HOME="$CSD_USER_HOME/.config"
-export XDG_STATE_HOME="$CSD_USER_HOME/.local/state"
-export XDG_DATA_HOME="$CSD_USER_HOME/.local/share"
-export CSD_CONFIG_FILE="$XDG_CONFIG_HOME/cloudshell-desktop/cloudshell-desktop.conf"
-export CSD_NONINTERACTIVE=1
-export CSD_NO_COLOR=1
-mkdir -p "$CSD_USER_HOME"
+# Ignore legacy variables exported by an installed copy of the project.
+for _legacy in ${!CSD_@}; do unset "$_legacy"; done
+
+TEST_TMP="$(mktemp -d "${TMPDIR:-/tmp}/desk-tests.XXXXXXXX")"
+export DESK_USER_HOME="$TEST_TMP/home"
+export XDG_CONFIG_HOME="$DESK_USER_HOME/.config"
+export XDG_STATE_HOME="$DESK_USER_HOME/.local/state"
+export XDG_DATA_HOME="$DESK_USER_HOME/.local/share"
+export DESK_CONFIG_FILE="$XDG_CONFIG_HOME/desk/desk.conf"
+export DESK_NONINTERACTIVE=1
+export DESK_NO_COLOR=1
+mkdir -p "$DESK_USER_HOME"
 
 # shellcheck disable=SC1090
-source "$CSD_ROOT/lib/core.sh"
+source "$DESK_ROOT/lib/core.sh"
 for _lib in logging common validation config platform downloads packages \
-    network process services desktops themes applications remote diagnostics commands management cli; do
+    network process services desktops themes applications vnc-common remote \
+    diagnostics commands migration management cli; do
     # shellcheck disable=SC1090
-    source "$CSD_ROOT/lib/${_lib}.sh"
+    source "$DESK_ROOT/lib/${_lib}.sh"
 done
 # shellcheck disable=SC1090
-source "$CSD_ROOT/modules/packages/custom-debs.sh"
-# Provider modules are sourced by bin/cloudshell-desktop at startup; load them
+source "$DESK_ROOT/modules/packages/custom-debs.sh"
+# Provider modules are sourced by bin/desk at startup; load them
 # here too so module-level functions can be tested directly.
-for _mod in "$CSD_ROOT"/modules/desktops/*.sh "$CSD_ROOT"/modules/remote/*.sh \
-    "$CSD_ROOT"/modules/applications/*.sh "$CSD_ROOT"/modules/themes/*.sh; do
+for _mod in "$DESK_ROOT"/modules/desktops/*.sh "$DESK_ROOT"/modules/remote/*.sh \
+    "$DESK_ROOT"/modules/applications/*.sh "$DESK_ROOT"/modules/themes/*.sh; do
     # shellcheck disable=SC1090
     source "$_mod"
 done
 
-csd_register_cleanup _csd_test_cleanup
-_csd_test_cleanup() { rm -rf -- "$TEST_TMP"; }
+desk_register_cleanup _desk_test_cleanup
+_desk_test_cleanup() { rm -rf -- "$TEST_TMP"; }
 
 TEST_PASS=0
 TEST_FAIL=0

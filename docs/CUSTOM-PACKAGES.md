@@ -3,21 +3,21 @@
 The `package` command installs additional Debian packages from GitHub Releases
 or direct download URLs without editing project source. The implementation is
 `modules/packages/custom-debs.sh`; manifests are stored in
-`~/.config/cloudshell-desktop/packages/<id>.conf` (mode `0600`).
+`~/.config/desk/packages/<id>.conf` (mode `0600`).
 
 ## Adding a package
 
 ```bash
 # Latest stable release, asset selected by architecture
-cloudshell-desktop package add --name ripgrep --repo BurntSushi/ripgrep \
+desk package add --name ripgrep --repo BurntSushi/ripgrep \
   --description 'Fast recursive search' --arch amd64,arm64
 
 # Pinned tag with exact asset and checksum
-cloudshell-desktop package add --name tool --repo owner/repo \
+desk package add --name tool --repo owner/repo \
   --version v1.2.0 --asset tool_1.2.0_amd64.deb --sha256 <64-hex>
 
 # Direct URL
-cloudshell-desktop package add --name example \
+desk package add --name example \
   --url https://example.com/releases/example_amd64.deb --sha256 <64-hex>
 ```
 
@@ -27,10 +27,10 @@ cloudshell-desktop package add --name example \
 Install and inspect:
 
 ```bash
-cloudshell-desktop package install tool
-cloudshell-desktop package list
-cloudshell-desktop package show tool
-cloudshell-desktop package remove tool
+desk package install tool
+desk package list
+desk package show tool
+desk package remove tool
 ```
 
 `package remove` deletes only the definition; it deliberately does not
@@ -83,7 +83,7 @@ Order of checks before `apt-get install`:
    continues with HTTPS + DEB validation; `CHECKSUM_POLICY=require` fails;
 5. `dpkg-deb` archive validation and a check of the DEB `Architecture` field;
 6. installation through APT so dependencies resolve;
-7. an entry appended to `~/.local/state/cloudshell-desktop/installed-packages.log`.
+7. an entry appended to `~/.local/state/desk/installed-packages.log`.
 
 `INSTALL_OPTIONS` accepts only `--allow-downgrades` and
 `--no-install-recommends`; any other token is rejected.
@@ -91,7 +91,7 @@ Order of checks before `apt-get install`:
 ## Post-install hooks
 
 Hooks are **not remote scripts**. `POST_INSTALL` must be a path under
-`~/.config/cloudshell-desktop/packages/`, must already exist locally, and is
+`~/.config/desk/packages/`, must already exist locally, and is
 executed with `bash` as the current user — never with sudo — only when
 `ALLOW_POST_INSTALL_HOOKS=true`. A warning is printed before execution. Leave
 the setting at `false` unless you understand the hook you wrote.

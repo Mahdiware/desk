@@ -10,16 +10,16 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034
 
-if [[ -n "${CSD_DOWNLOADS_LOADED:-}" ]]; then return 0; fi
-CSD_DOWNLOADS_LOADED=1
+if [[ -n "${DESK_DOWNLOADS_LOADED:-}" ]]; then return 0; fi
+DESK_DOWNLOADS_LOADED=1
 
-: "${CSD_GITHUB_API:=https://api.github.com}"
+: "${DESK_GITHUB_API:=https://api.github.com}"
 # Allow this library to be tested without loading the full config stack.
-declare -p CSD_CFG >/dev/null 2>&1 || declare -gA CSD_CFG=()
-# Tests may set CSD_CURL_ARGS_SET=1 and clear this array for file:// fixtures.
-declare -ga CSD_CURL_ARGS=()
-if [[ -z "${CSD_CURL_ARGS_SET:-}" ]]; then
-    CSD_CURL_ARGS=(--proto '=https' --proto-redir '=https')
+declare -p DESK_CFG >/dev/null 2>&1 || declare -gA DESK_CFG=()
+# Tests may set DESK_CURL_ARGS_SET=1 and clear this array for file:// fixtures.
+declare -ga DESK_CURL_ARGS=()
+if [[ -z "${DESK_CURL_ARGS_SET:-}" ]]; then
+    DESK_CURL_ARGS=(--proto '=https' --proto-redir '=https')
 fi
 
 # http_get URL DEST [curl options...]
@@ -28,7 +28,7 @@ http_get() {
     shift 2
     log_debug "downloading $url"
     if ! curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 10 --max-time 900 \
-        "${CSD_CURL_ARGS[@]}" "$@" "$url" -o "$dest"; then
+        "${DESK_CURL_ARGS[@]}" "$@" "$url" -o "$dest"; then
         log_error "download failed: $url"
         return 1
     fi
@@ -38,11 +38,11 @@ http_get() {
     }
 }
 
-# API path for releases of THIS project (never a placeholder / foreign repo).
-# Usage: csd_release_api_path [latest|tags/TAG]
-csd_release_api_path() {
+# Release API path for this repository; forks override DESK_REPOSITORY_SLUG.
+# Usage: desk_release_api_path [latest|tags/TAG]
+desk_release_api_path() {
     local which="${1:-latest}"
-    printf '/repos/%s/releases/%s\n' "${CSD_REPOSITORY_SLUG:-${CSD_REPOSITORY:-Mahdiware/cloudshell-desktop}}" "$which"
+    printf '/repos/%s/releases/%s\n' "${DESK_REPOSITORY_SLUG:-${DESK_REPOSITORY:-Mahdiware/desk}}" "$which"
 }
 
 # Fetch a GitHub API resource with explicit handling for missing releases,
@@ -54,10 +54,10 @@ github_api_get() {
         -H 'X-GitHub-Api-Version: 2022-11-28'
     )
     [[ -n "${GITHUB_TOKEN:-}" ]] && headers+=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
-    url="${CSD_GITHUB_API%/}$path"
-    tmp="$(mktemp "${TMPDIR:-/tmp}/csd-gh-code.XXXXXX")" || return "$EX_DOWNLOAD"
+    url="${DESK_GITHUB_API%/}$path"
+    tmp="$(mktemp "${TMPDIR:-/tmp}/desk-gh-code.XXXXXX")" || return "$EX_DOWNLOAD"
     if curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 10 --max-time 120 \
-        "${CSD_CURL_ARGS[@]}" "${headers[@]}" \
+        "${DESK_CURL_ARGS[@]}" "${headers[@]}" \
         -o "$dest" -w '%{http_code}' "$url" >"$tmp"; then
         rc=0
     else
@@ -67,7 +67,7 @@ github_api_get() {
     rm -f -- "$tmp"
     if (( rc != 0 )) || [[ ! "$http_code" =~ ^2[0-9][0-9]$ ]]; then
         case "$http_code" in
-            404) log_error "GitHub release not found: $path (verify tag and repository ${CSD_REPOSITORY_SLUG:-Mahdiware/cloudshell-desktop})" ;;
+            404) log_error "GitHub release not found: $path (verify tag and repository ${DESK_REPOSITORY_SLUG:-Mahdiware/desk})" ;;
             403|429) log_error "GitHub API rate limit or access denied (HTTP $http_code); retry later or set GITHUB_TOKEN" ;;
             5*) log_error "GitHub API server error (HTTP $http_code); retry later" ;;
             000) log_error "network failure contacting GitHub API: $url" ;;
@@ -157,12 +157,12 @@ PY
 
 read_release_meta() {
     local file="$1"
-    CSD_RELEASE_TAG="$(sed -n '1p' "$file")"
-    CSD_RELEASE_ASSET="$(sed -n '2p' "$file")"
-    CSD_RELEASE_URL="$(sed -n '3p' "$file")"
-    CSD_RELEASE_DIGEST="$(sed -n '4p' "$file")"
-    CSD_RELEASE_SUMS_URL="$(sed -n '5p' "$file")"
-    [[ -n "$CSD_RELEASE_TAG" && -n "$CSD_RELEASE_ASSET" && -n "$CSD_RELEASE_URL" ]]
+    DESK_RELEASE_TAG="$(sed -n '1p' "$file")"
+    DESK_RELEASE_ASSET="$(sed -n '2p' "$file")"
+    DESK_RELEASE_URL="$(sed -n '3p' "$file")"
+    DESK_RELEASE_DIGEST="$(sed -n '4p' "$file")"
+    DESK_RELEASE_SUMS_URL="$(sed -n '5p' "$file")"
+    [[ -n "$DESK_RELEASE_TAG" && -n "$DESK_RELEASE_ASSET" && -n "$DESK_RELEASE_URL" ]]
 }
 
 verify_sha256() {
@@ -194,7 +194,7 @@ verify_download() {
     local file="$1" expected="${2:-}" sums="${3:-}" name label
     name="${4:-$(basename "$file")}"
     label="${5:-$name}"
-    local policy="${CSD_CFG[CHECKSUM_POLICY]:-auto}"
+    local policy="${DESK_CFG[CHECKSUM_POLICY]:-auto}"
     if [[ "$expected" == sha256:* ]]; then
         expected="${expected#sha256:}"
     fi

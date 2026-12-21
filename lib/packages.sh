@@ -9,37 +9,37 @@
 
 # shellcheck shell=bash
 
-if [[ -n "${CSD_PACKAGES_LOADED:-}" ]]; then return 0; fi
-CSD_PACKAGES_LOADED=1
+if [[ -n "${DESK_PACKAGES_LOADED:-}" ]]; then return 0; fi
+DESK_PACKAGES_LOADED=1
 
-CSD_PRIV_MODE=""
+DESK_PRIV_MODE=""
 
 priv_init() {
     if (( EUID == 0 )); then
-        CSD_PRIV_MODE="direct"
+        DESK_PRIV_MODE="direct"
     elif command -v sudo >/dev/null 2>&1; then
         if sudo -n true >/dev/null 2>&1; then
-            CSD_PRIV_MODE="sudo-n"
-        elif (( CSD_NONINTERACTIVE )); then
-            CSD_PRIV_MODE="none"
+            DESK_PRIV_MODE="sudo-n"
+        elif (( DESK_NONINTERACTIVE )); then
+            DESK_PRIV_MODE="none"
         else
-            CSD_PRIV_MODE="sudo"
+            DESK_PRIV_MODE="sudo"
         fi
     else
-        CSD_PRIV_MODE="none"
+        DESK_PRIV_MODE="none"
     fi
-    printf '%s\n' "$CSD_PRIV_MODE"
+    printf '%s\n' "$DESK_PRIV_MODE"
 }
 
 priv_available() {
-    [[ -n "$CSD_PRIV_MODE" ]] || priv_init >/dev/null
-    [[ "$CSD_PRIV_MODE" != "none" ]]
+    [[ -n "$DESK_PRIV_MODE" ]] || priv_init >/dev/null
+    [[ "$DESK_PRIV_MODE" != "none" ]]
 }
 
 # Human-readable privilege description for doctor/audit and tests.
 priv_describe() {
-    [[ -n "$CSD_PRIV_MODE" ]] || priv_init >/dev/null
-    case "$CSD_PRIV_MODE" in
+    [[ -n "$DESK_PRIV_MODE" ]] || priv_init >/dev/null
+    case "$DESK_PRIV_MODE" in
         direct)  printf 'root (direct)\n' ;;
         sudo-n)  printf 'sudo (passwordless)\n' ;;
         sudo)    printf 'sudo (may prompt)\n' ;;
@@ -48,7 +48,7 @@ priv_describe() {
 }
 
 # Reuse the existing privilege abstraction: never auto-escalate ordinary work.
-csd_privileged() {
+desk_privileged() {
     priv_available || return "$EX_PRIVILEGE"
 }
 
@@ -62,9 +62,9 @@ require_privileges() {
 }
 
 # Run a command with the least-privilege mode available.
-csd_sudo() {
-    [[ -n "$CSD_PRIV_MODE" ]] || priv_init >/dev/null
-    case "$CSD_PRIV_MODE" in
+desk_sudo() {
+    [[ -n "$DESK_PRIV_MODE" ]] || priv_init >/dev/null
+    case "$DESK_PRIV_MODE" in
         direct) "$@" ;;
         sudo-n) sudo -n "$@" ;;
         sudo)   sudo "$@" ;;
@@ -74,14 +74,14 @@ csd_sudo() {
 
 pkg_update() {
     require_privileges || return $?
-    csd_sudo env DEBIAN_FRONTEND=noninteractive apt-get update -qq
+    desk_sudo env DEBIAN_FRONTEND=noninteractive apt-get update -qq
 }
 
 pkg_install() {
     (( $# > 0 )) || return 0
     require_privileges || return $?
     log_info "installing packages: $*"
-    csd_sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends -- "$@"
+    desk_sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends -- "$@"
 }
 
 # Validate and install a local .deb through APT so dependencies are resolved.
@@ -94,7 +94,7 @@ pkg_install_deb() {
         return 1
     fi
     require_privileges || return $?
-    csd_sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y "$@" -- "$deb"
+    desk_sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y "$@" -- "$deb"
 }
 
 pkg_installed_version() {
@@ -113,12 +113,12 @@ pkg_is_broken() {
 pkg_repair_dpkg() {
     require_privileges || return $?
     log_info "repairing interrupted dpkg configuration state (dpkg --configure -a)"
-    csd_sudo env DEBIAN_FRONTEND=noninteractive dpkg --configure -a
+    desk_sudo env DEBIAN_FRONTEND=noninteractive dpkg --configure -a
 }
 
 pkg_clean() {
     priv_available || return 0
-    csd_sudo apt-get clean >/dev/null 2>&1 || true
+    desk_sudo apt-get clean >/dev/null 2>&1 || true
 }
 
 deb_field() {
@@ -153,8 +153,8 @@ deb_validate_arch() {
 
 pkg_record_install() {
     local name="$1" version="$2" source="$3"
-    private_dir "$CSD_STATE_DIR"
+    private_dir "$DESK_STATE_DIR"
     printf '%s\t%s\t%s\t%s\n' \
         "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$name" "$version" "$source" \
-        >>"$CSD_INSTALLED_LOG"
+        >>"$DESK_INSTALLED_LOG"
 }

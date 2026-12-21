@@ -13,16 +13,16 @@
 
 # shellcheck shell=bash
 
-if [[ -n "${CSD_DESKTOPS_LOADED:-}" ]]; then return 0; fi
-CSD_DESKTOPS_LOADED=1
+if [[ -n "${DESK_DESKTOPS_LOADED:-}" ]]; then return 0; fi
+DESK_DESKTOPS_LOADED=1
 
-declare -ga CSD_DESKTOP_IDS=()
+declare -ga DESK_DESKTOP_IDS=()
 
 desktops_init() {
     local file id fn
-    CSD_DESKTOP_IDS=()
+    DESK_DESKTOP_IDS=()
     shopt -s nullglob
-    for file in "$CSD_ROOT"/modules/desktops/*.sh; do
+    for file in "$DESK_ROOT"/modules/desktops/*.sh; do
         id="$(basename "$file" .sh)"
         validate_identifier "$id" || {
             log_error "invalid desktop provider filename: $(basename "$file")"
@@ -36,10 +36,10 @@ desktops_init() {
                 return 1
             fi
         done
-        CSD_DESKTOP_IDS+=("$id")
+        DESK_DESKTOP_IDS+=("$id")
     done
     shopt -u nullglob
-    (( ${#CSD_DESKTOP_IDS[@]} > 0 )) || {
+    (( ${#DESK_DESKTOP_IDS[@]} > 0 )) || {
         log_error "no desktop providers found"
         return 1
     }
@@ -47,7 +47,7 @@ desktops_init() {
 
 desktop_is_supported() {
     local want="$1" id
-    for id in "${CSD_DESKTOP_IDS[@]}"; do
+    for id in "${DESK_DESKTOP_IDS[@]}"; do
         [[ "$id" == "$want" ]] && return 0
     done
     return 1
@@ -56,7 +56,7 @@ desktop_is_supported() {
 desktop_require() {
     local name="$1"
     desktop_is_supported "$name" || {
-        log_error "unknown desktop: $name (available: ${CSD_DESKTOP_IDS[*]})"
+        log_error "unknown desktop: $name (available: ${DESK_DESKTOP_IDS[*]})"
         return "$EX_USAGE"
     }
 }
@@ -101,7 +101,7 @@ desktop_session_binary() {
 desktop_list() {
     local id state binary
     printf '%-12s %s\n' "DESKTOP" "DESCRIPTION"
-    for id in "${CSD_DESKTOP_IDS[@]}"; do
+    for id in "${DESK_DESKTOP_IDS[@]}"; do
         if desktop_check "$id" >/dev/null 2>&1; then
             state="installed"
         else
@@ -151,7 +151,7 @@ cmd_desktop() {
             desktop_require "$name" || return $?
             # A running session uses the old desktop; stop it so the change
             # cannot leave a stale or conflicting session behind.
-            csd_stop_active_session
+            desk_stop_active_session
             cfg_set DESKTOP "$name" && cfg_save
             log_success "default desktop: $name"
             ;;

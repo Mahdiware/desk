@@ -10,17 +10,17 @@
 
 # shellcheck shell=bash
 
-if [[ -n "${CSD_CONFIG_LOADED:-}" ]]; then return 0; fi
-CSD_CONFIG_LOADED=1
+if [[ -n "${DESK_CONFIG_LOADED:-}" ]]; then return 0; fi
+DESK_CONFIG_LOADED=1
 
-declare -ga CSD_KNOWN_KEYS=()
-declare -gA CSD_CFG=()
+declare -ga DESK_KNOWN_KEYS=()
+declare -gA DESK_CFG=()
 
 # Read the key catalog from defaults.conf so there is a single source of truth.
 config_init_keys() {
-    local file="$CSD_ROOT/config/defaults.conf" line key
+    local file="$DESK_ROOT/config/defaults.conf" line key
     [[ -f "$file" ]] || die "$EX_CONFIG" "missing defaults.conf"
-    CSD_KNOWN_KEYS=()
+    DESK_KNOWN_KEYS=()
     while IFS= read -r line || [[ -n "$line" ]]; do
         line="${line%$'\r'}"
         [[ "$line" =~ ^[[:space:]]*# ]] && continue
@@ -28,13 +28,13 @@ config_init_keys() {
         [[ "$line" == *=* ]] || continue
         key="${line%%=*}"
         validate_config_key "$key" || die "$EX_CONFIG" "invalid key in defaults.conf: $key"
-        CSD_KNOWN_KEYS+=("$key")
+        DESK_KNOWN_KEYS+=("$key")
     done <"$file"
 }
 
 config_key_known() {
     local key="$1" k
-    for k in "${CSD_KNOWN_KEYS[@]}"; do
+    for k in "${DESK_KNOWN_KEYS[@]}"; do
         [[ "$k" == "$key" ]] && return 0
     done
     return 1
@@ -81,7 +81,7 @@ cfg_parse_file() {
 
 # Apply a named preset to the in-memory config.
 preset_apply() {
-    local name="$1" file="$CSD_ROOT/config/presets.conf"
+    local name="$1" file="$DESK_ROOT/config/presets.conf"
     local line section="" key value found=0
     validate_preset "$name" || {
         log_error "unknown preset: $name (expected low-bandwidth, balanced, high-quality)"
@@ -104,7 +104,7 @@ preset_apply() {
             log_error "invalid preset value: $name/$key=$value"
             return 1
         }
-        CSD_CFG["$key"]="$value"
+        DESK_CFG["$key"]="$value"
         found=1
     done <"$file"
     (( found )) || {
@@ -117,13 +117,13 @@ preset_apply() {
 cfg_load() {
     config_init_keys
     local -A defaults=() user=()
-    cfg_parse_file "$CSD_ROOT/config/defaults.conf" defaults || return 1
-    cfg_parse_file "$CSD_CONFIG_FILE" user || return 1
+    cfg_parse_file "$DESK_ROOT/config/defaults.conf" defaults || return 1
+    cfg_parse_file "$DESK_CONFIG_FILE" user || return 1
 
-    CSD_CFG=()
+    DESK_CFG=()
     local key
-    for key in "${CSD_KNOWN_KEYS[@]}"; do
-        CSD_CFG["$key"]="${defaults[$key]:-}"
+    for key in "${DESK_KNOWN_KEYS[@]}"; do
+        DESK_CFG["$key"]="${defaults[$key]:-}"
     done
 
     # Presets are a convenience layer; explicit user values always win.
@@ -131,16 +131,16 @@ cfg_load() {
         preset_apply "${user[PRESET]}" || return 1
     fi
     for key in "${!user[@]}"; do
-        CSD_CFG["$key"]="${user[$key]}"
+        DESK_CFG["$key"]="${user[$key]}"
     done
     cfg_validate_all
 }
 
 cfg_validate_all() {
     local key rc=0
-    for key in "${CSD_KNOWN_KEYS[@]}"; do
-        if ! validate_config_value "$key" "${CSD_CFG[$key]:-}"; then
-            log_error "invalid configuration: $key=${CSD_CFG[$key]:-}"
+    for key in "${DESK_KNOWN_KEYS[@]}"; do
+        if ! validate_config_value "$key" "${DESK_CFG[$key]:-}"; then
+            log_error "invalid configuration: $key=${DESK_CFG[$key]:-}"
             rc=1
         fi
     done
@@ -150,7 +150,7 @@ cfg_validate_all() {
 cfg_get() {
     local key="$1"
     config_key_known "$key" || return 1
-    printf '%s\n' "${CSD_CFG[$key]:-}"
+    printf '%s\n' "${DESK_CFG[$key]:-}"
 }
 
 # Set a value in memory only. Call cfg_save() to persist.
@@ -164,52 +164,52 @@ cfg_set() {
         log_error "invalid value for $key: $value"
         return 1
     }
-    CSD_CFG["$key"]="$value"
+    DESK_CFG["$key"]="$value"
 }
 
 cfg_save() {
-    local dir="${CSD_CONFIG_FILE%/*}" key tmp
+    local dir="${DESK_CONFIG_FILE%/*}" key tmp
     private_dir "$dir"
     cfg_validate_all || return 1
-    tmp="$(mktemp "${dir}/.cloudshell-desktop.conf.XXXXXX")"
+    tmp="$(mktemp "${dir}/.desk.conf.XXXXXX")"
     {
-        printf '# Cloud Shell Desktop user configuration (KEY=VALUE; not shell code)\n'
-        printf '# Managed by cloudshell-desktop config. Edit with: config edit\n'
-        for key in "${CSD_KNOWN_KEYS[@]}"; do
-            printf '%s=%s\n' "$key" "${CSD_CFG[$key]:-}"
+        printf '# Desk user configuration (KEY=VALUE; not shell code)\n'
+        printf '# Managed by desk config. Edit with: config edit\n'
+        for key in "${DESK_KNOWN_KEYS[@]}"; do
+            printf '%s=%s\n' "$key" "${DESK_CFG[$key]:-}"
         done
     } >"$tmp"
     chmod 600 "$tmp"
-    mv -f "$tmp" "$CSD_CONFIG_FILE"
-    log_debug "wrote configuration to $CSD_CONFIG_FILE"
+    mv -f "$tmp" "$DESK_CONFIG_FILE"
+    log_debug "wrote configuration to $DESK_CONFIG_FILE"
 }
 
 cfg_show() {
     local key
-    printf '# config file: %s\n' "$CSD_CONFIG_FILE"
-    for key in "${CSD_KNOWN_KEYS[@]}"; do
-        printf '%s=%s\n' "$key" "${CSD_CFG[$key]:-}"
+    printf '# config file: %s\n' "$DESK_CONFIG_FILE"
+    for key in "${DESK_KNOWN_KEYS[@]}"; do
+        printf '%s=%s\n' "$key" "${DESK_CFG[$key]:-}"
     done
 }
 
 cfg_reset() {
     local backup="" key
-    if [[ -f "$CSD_CONFIG_FILE" ]]; then
-        backup="${CSD_CONFIG_FILE}.bak.$(date +%Y%m%d%H%M%S)"
-        cp -p "$CSD_CONFIG_FILE" "$backup"
+    if [[ -f "$DESK_CONFIG_FILE" ]]; then
+        backup="${DESK_CONFIG_FILE}.bak.$(date +%Y%m%d%H%M%S)"
+        cp -p "$DESK_CONFIG_FILE" "$backup"
         log_info "previous configuration saved to $backup"
     fi
     # Rebuild from defaults only. Calling cfg_load() here would re-read the
     # very file we are resetting and leave the old values in place.
     local -A defaults=()
     config_init_keys
-    cfg_parse_file "$CSD_ROOT/config/defaults.conf" defaults || return 1
-    CSD_CFG=()
-    for key in "${CSD_KNOWN_KEYS[@]}"; do
-        CSD_CFG["$key"]="${defaults[$key]:-}"
+    cfg_parse_file "$DESK_ROOT/config/defaults.conf" defaults || return 1
+    DESK_CFG=()
+    for key in "${DESK_KNOWN_KEYS[@]}"; do
+        DESK_CFG["$key"]="${defaults[$key]:-}"
     done
-    if [[ -n "${CSD_CFG[PRESET]:-}" ]]; then
-        preset_apply "${CSD_CFG[PRESET]}" || return 1
+    if [[ -n "${DESK_CFG[PRESET]:-}" ]]; then
+        preset_apply "${DESK_CFG[PRESET]}" || return 1
     fi
     cfg_validate_all || return 1
     cfg_save
@@ -218,7 +218,7 @@ cfg_reset() {
 
 cfg_edit() {
     local editor="${EDITOR:-}" tmp rc=0
-    if (( CSD_NONINTERACTIVE )); then
+    if (( DESK_NONINTERACTIVE )); then
         log_error "config edit requires a terminal (use 'config set KEY VALUE' instead)"
         return "$EX_USAGE"
     fi
@@ -231,14 +231,14 @@ cfg_edit() {
         log_error "no editor found (set \$EDITOR)"
         return 1
     }
-    private_dir "${CSD_CONFIG_FILE%/*}"
-    tmp="$(mktemp "${CSD_CONFIG_FILE}.XXXXXX")"
-    cp "$CSD_CONFIG_FILE" "$tmp" 2>/dev/null || cfg_show >"$tmp"
+    private_dir "${DESK_CONFIG_FILE%/*}"
+    tmp="$(mktemp "${DESK_CONFIG_FILE}.XXXXXX")"
+    cp "$DESK_CONFIG_FILE" "$tmp" 2>/dev/null || cfg_show >"$tmp"
     if ! "$editor" "$tmp"; then
         rm -f "$tmp"
         return 1
     fi
-    if ! cfg_parse_file "$tmp" CSD_CFG; then
+    if ! cfg_parse_file "$tmp" DESK_CFG; then
         log_error "edited configuration is invalid; original left unchanged"
         rm -f "$tmp"
         return "$EX_CONFIG"
@@ -248,15 +248,19 @@ cfg_edit() {
         rm -f "$tmp"
         return "$EX_CONFIG"
     fi
-    mv -f "$tmp" "$CSD_CONFIG_FILE"
-    chmod 600 "$CSD_CONFIG_FILE"
+    mv -f "$tmp" "$DESK_CONFIG_FILE"
+    chmod 600 "$DESK_CONFIG_FILE"
     log_success "configuration updated"
     return "$rc"
 }
 
 # Used by `config set`: parse KEY=VALUE or KEY VALUE, persist immediately.
 cfg_cli_set() {
-    local arg1="$1" arg2="${2-}" key value
+    local arg1="${1-}" arg2="${2-}" key value
+    [[ -n "$arg1" ]] || {
+        log_error "config set requires KEY=VALUE or KEY VALUE"
+        return "$EX_USAGE"
+    }
     if [[ "$arg1" == *=* ]]; then
         key="${arg1%%=*}"
         value="${arg1#*=}"

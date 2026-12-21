@@ -1,0 +1,26 @@
+# RealVNC Viewer settings for normal vertical wheel scrolling.
+#
+# Root cause: the viewer turns one physical wheel gesture into a burst of
+# Button4/Button5 events. x11vnc injects each one 1:1, so applications scroll
+# several lines per event and the page moves too far. Fixing the viewer's
+# event generation is the correct, delay-free solution.
+#
+# Install on the MACHINE RUNNING THE VIEWER (not on the VNC host):
+#   Linux/macOS:  copy to ~/.vnc/config.d/vncviewer
+#   Windows:      set the same names under HKCU\Software\RealVNC\vncviewer,
+#                 or use Preferences > Expert / Properties > Expert in the GUI.
+# Restart VNC Viewer after changing these values.
+#
+# macOS: ignore the OS "scroll speed" setting when sending wheel events.
+# (Mac only; harmless to leave commented on other platforms.)
+ScrollWheelAccel=FALSE
+
+# Windows: accumulate wheel messages before generating a scroll event.
+# The default is 120; a larger value means fewer events per gesture.
+# (Windows only; adjust to taste, 0 means an event for every message.)
+ScrollWheelThreshold=240
+
+# Optional: batch pointer messages on very high-resolution wheels/trackpads.
+# This adds up to N ms on the CLIENT, so leave it disabled unless the burst
+# persists after the settings above. 0 = no batching (default).
+# PointerEventInterval=16

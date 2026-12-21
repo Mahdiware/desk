@@ -3,8 +3,8 @@
 Start with:
 
 ```bash
-cloudshell-desktop doctor        # platform, binaries, sessions, ports, logs
-cloudshell-desktop logs          # setup log + both session logs
+desk doctor        # platform, binaries, sessions, ports, logs
+desk logs          # setup log + both session logs
 ```
 
 ## Platform and privileges
@@ -23,7 +23,7 @@ safely and software fallback is used; nothing claims GPU acceleration.
 ## Installation failures
 
 **A step fails during `install`** — the step label and the last log lines are
-shown. The full output is in `~/.local/state/cloudshell-desktop/setup.log`.
+shown. The full output is in `~/.local/state/desk/setup.log`.
 Re-run after fixing the cause; steps are idempotent.
 
 **"no SHA-256 published ..."** — expected for Chrome/OpenCode direct DEBs.
@@ -39,8 +39,8 @@ PIDs and `ss` output. It intentionally does not kill them. Either stop the
 owner yourself or use another port:
 
 ```bash
-cloudshell-desktop start --port 6080
-cloudshell-desktop config set PORT=6080
+desk start --port 6080
+desk config set PORT=6080
 ```
 
 **"stale PID file"** — the recorded process group no longer matches the
@@ -51,7 +51,7 @@ missing Xvfb, no available loopback port, or a rejected authentication option.
 
 **Browser shows a login prompt but the password is unknown** — the generated
 password is printed once by `start` and stored at
-`~/.local/state/cloudshell-desktop/selkies-password` (mode `0600`). It is never
+`~/.local/state/desk/selkies-password` (mode `0600`). It is never
 written to logs. Regenerate by deleting that file and restarting.
 
 **VNC connects but shows an empty/grey screen** — confirm the desktop session
@@ -76,8 +76,8 @@ errors. `package show <id>` is the fastest way to inspect a manifest.
 ## Recovering configuration
 
 ```bash
-cloudshell-desktop config reset     # creates a timestamped .bak
-cloudshell-desktop config show
+desk config reset     # creates a timestamped .bak
+desk config show
 ```
 
 Resetting config does not delete package manifests or state logs.

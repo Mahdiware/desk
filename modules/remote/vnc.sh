@@ -2,19 +2,14 @@
 # Copyright (c) 2026 Mohamed Abdifatah Jama (Mahdiware)
 # SPDX-License-Identifier: MIT
 #
-# VNC backend: Xvfb + desktop session + x11vnc, with optional noVNC browser
-# access via websockify. Lifecycle is deliberately independent of Selkies.
+# VNC-only backend: Xvfb + desktop session + x11vnc. noVNC/websockify is never
+# installed or started in this mode; use the `novnc` backend for browser access.
+# The shared lifecycle lives in lib/vnc-common.sh.
 
 # shellcheck shell=bash
 
-readonly VNC_PGID_FILE="$CSD_STATE_DIR/vnc.pgid"
-readonly VNC_LOG_FILE="$CSD_STATE_DIR/vnc.log"
-readonly VNC_PASSWORD_FILE="$CSD_STATE_DIR/vnc-password"
-readonly VNC_PLAIN_PASSWORD_FILE="$CSD_STATE_DIR/vnc-password.txt"
-readonly VNC_SESSION_SCRIPT="$CSD_STATE_DIR/vnc-session.sh"
-
 remote_vnc_description() {
-    printf 'X11 VNC server with optional noVNC browser access\n'
+    printf 'X11 VNC server (raw VNC only; no web frontend)\n'
 }
 
 remote_vnc_check() {
@@ -23,273 +18,43 @@ remote_vnc_check() {
 
 remote_vnc_install() {
     local -a packages=(xvfb x11vnc xauth)
-    if is_true "$(cfg_get VNC_WEB)"; then
-        packages+=(websockify novnc)
-    fi
-    pkg_install "${packages[@]}"
+    pkg_install "${packages[@]}" || return $?
     if ! remote_vnc_check; then
         log_error "VNC binaries could not be verified after installation"
         return "$EX_PACKAGE"
     fi
-    log_success "VNC backend packages installed"
+    log_success "VNC backend packages installed (no web frontend)"
 }
 
 remote_vnc_configure() {
     remote_configure_keys vnc \
-        "PORT VNC_DISPLAY VNC_PORT VNC_BIND VNC_AUTH RESOLUTION COLOR_DEPTH VNC_WEB"
+        "PORT VNC_DISPLAY VNC_PORT VNC_BIND VNC_AUTH RESOLUTION COLOR_DEPTH"
 }
 
 remote_vnc_validate_config() {
-    local display port web_port depth bind auth res
-    display="$(cfg_get VNC_DISPLAY)"
-    port="$(cfg_get VNC_PORT)"
-    web_port="$(cfg_get PORT)"
-    depth="$(cfg_get COLOR_DEPTH)"
-    bind="$(cfg_get VNC_BIND)"
-    auth="$(cfg_get VNC_AUTH)"
-    res="$(cfg_get RESOLUTION)"
-
-    validate_display "$display" || { log_error "invalid VNC_DISPLAY: $display"; return "$EX_CONFIG"; }
-    validate_port "$port" || { log_error "invalid VNC_PORT: $port"; return "$EX_CONFIG"; }
-    validate_port "$web_port" || { log_error "invalid PORT: $web_port"; return "$EX_CONFIG"; }
-    [[ "$port" != "$web_port" ]] || {
-        log_error "VNC_PORT and PORT must differ ($port)"
-        return "$EX_CONFIG"
-    }
-    validate_resolution "$res" || { log_error "invalid RESOLUTION: $res"; return "$EX_CONFIG"; }
-    validate_color_depth "$depth" || { log_error "invalid COLOR_DEPTH: $depth"; return "$EX_CONFIG"; }
-    case "$bind" in
-        127.0.0.1|::1) ;;
-        0.0.0.0) log_warn "VNC_BIND=0.0.0.0 exposes VNC on all interfaces; use password auth" ;;
-        *) log_error "invalid VNC_BIND: $bind"; return "$EX_CONFIG" ;;
-    esac
-    case "$auth" in
-        password) ;;
-        none)
-            log_warn "VNC_AUTH=none disables VNC authentication; bind must remain loopback"
-            [[ "$bind" != "0.0.0.0" ]] || {
-                log_error "refusing unauthenticated VNC on 0.0.0.0"
-                return "$EX_CONFIG"
-            }
-            ;;
-        *) log_error "invalid VNC_AUTH: $auth"; return "$EX_CONFIG" ;;
-    esac
-    return 0
-}
-
-vnc_ensure_password() {
-    [[ "$(cfg_get VNC_AUTH)" == "password" ]] || return 0
-    if [[ ! -s "$VNC_PASSWORD_FILE" || ! -s "$VNC_PLAIN_PASSWORD_FILE" ]]; then
-        private_dir "$CSD_STATE_DIR"
-        local password
-        # The RFB protocol truncates passwords to 8 characters. Generating
-        # exactly 8 keeps the displayed password identical to the one accepted.
-        password="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 8)"
-        [[ ${#password} -eq 8 ]] || {
-            log_error "could not generate a VNC password"
-            return 1
-        }
-        # -storepasswd writes the obfuscated file consumed by x11vnc -rfbauth.
-        x11vnc -storepasswd "$password" "$VNC_PASSWORD_FILE" >/dev/null 2>&1 || {
-            log_error "could not create VNC password file"
-            return 1
-        }
-        ( umask 077; printf '%s\n' "$password" >"$VNC_PLAIN_PASSWORD_FILE" )
-        chmod 600 "$VNC_PASSWORD_FILE" "$VNC_PLAIN_PASSWORD_FILE"
-    fi
-}
-
-vnc_write_session_script() {
-    local display="$1" res="$2" depth="$3" vnc_port="$4" bind="$5"
-    local web_port="$6" web="$7" session_bin="$8" auth="$9"
-    local display_number="${display#:}"
-    display_number="${display_number%%.*}"
-
-    python3 - "$VNC_SESSION_SCRIPT" "$display" "$display_number" "$res" "$depth" \
-        "$vnc_port" "$bind" "$web_port" "$web" "$session_bin" "$auth" \
-        "$VNC_PASSWORD_FILE" <<'PY'
-import shlex
-import sys
-(path, display, number, res, depth, vnc_port, bind, web_port, web,
- session_bin, auth, password_file) = sys.argv[1:]
-
-lines = [
-    "#!/usr/bin/env bash",
-    "# Generated by Cloud Shell Desktop. Do not edit; re-run `remote select vnc`.",
-    "set -u",
-    'export DISPLAY="%s"' % display,
-    # Detach from a host session bus/runtime dir so the desktop starts its own
-    # session instead of attaching to another running session manager.
-    "unset DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR XAUTHORITY",
-    "unset WAYLAND_DISPLAY PULSE_SERVER PULSE_RUNTIME_PATH",
-    # Give the desktop its own session bus; otherwise it attaches to the
-    # invoking user's bus and may detect another running session manager.
-    'eval "$(dbus-launch --sh-syntax 2>/dev/null || true)"',
-    "dbus_pid=${DBUS_SESSION_BUS_PID:-}",
-    'Xvfb %s -screen 0 %sx%s -nolisten tcp &' % (display, res, depth),
-    "xvfb_pid=$!",
-    "for _ in $(seq 1 40); do",
-    '    [[ -S /tmp/.X11-unix/X%s ]] && break' % number,
-    "    sleep 0.25",
-    "done",
-    '%s &' % shlex.quote(session_bin),
-    "desktop_pid=$!",
-]
-vnc = [
-    "x11vnc", "-display", shlex.quote(display), "-rfbport", vnc_port,
-    "-forever", "-shared",
-]
-# x11vnc 0.9.x uses -listen/-listen6, not -bind.
-if bind == "::1":
-    vnc += ["-6", "-listen6", "::1"]
-else:
-    vnc += ["-listen", bind]
-if auth == "password":
-    # -rfbauth reads the obfuscated file written by `x11vnc -storepasswd`.
-    # (-passwdfile expects a plain-text first line and rejects that file.)
-    vnc += ["-rfbauth", shlex.quote(password_file)]
-lines.append(" ".join(vnc) + " &")
-lines.append("vnc_pid=$!")
-if web == "true":
-    lines.append(
-        "websockify --web=/usr/share/novnc %s 127.0.0.1:%s &" % (web_port, vnc_port)
-    )
-    lines.append("web_pid=$!")
-lines += [
-    "trap 'kill $xvfb_pid $desktop_pid $vnc_pid ${web_pid:-} ${dbus_pid:-} 2>/dev/null || true' EXIT",
-    "wait",
-]
-with open(path, "w", encoding="utf-8") as fh:
-    fh.write("\n".join(lines) + "\n")
-PY
-    chmod 700 "$VNC_SESSION_SCRIPT"
+    vnc_common_validate_config false
 }
 
 remote_vnc_start() {
-    local display port web_port res depth bind auth web session_bin session
-    remote_vnc_validate_config || return $?
-    require_commands Xvfb x11vnc ss || return "$EX_PLATFORM"
-    auth="$(cfg_get VNC_AUTH)"
-    web="$(cfg_get VNC_WEB)"
-    if is_true "$web"; then
-        require_commands websockify || return "$EX_PLATFORM"
-        [[ -d /usr/share/novnc ]] || {
-            log_error "noVNC web files not found at /usr/share/novnc"
-            return "$EX_PLATFORM"
-        }
-    fi
-    if [[ "$auth" == "password" ]]; then
-        vnc_ensure_password || return "$EX_SERVICE"
-    fi
-
-    display="$(cfg_get VNC_DISPLAY)"
-    port="$(cfg_get VNC_PORT)"
-    web_port="$(cfg_get PORT)"
-    res="$(cfg_get RESOLUTION)"
-    depth="$(cfg_get COLOR_DEPTH)"
-    bind="$(cfg_get VNC_BIND)"
-    session="$(cfg_get DESKTOP)"
-    session_bin="$(desktop_session_binary "$session")" || return "$EX_USAGE"
-
-    if ! port_available_for_session "$port" "$VNC_PGID_FILE" "vnc"; then
-        return "$EX_SERVICE"
-    fi
-    if is_true "$web"; then
-        if ! port_available_for_session "$web_port" "$VNC_PGID_FILE" "vnc"; then
-            return "$EX_SERVICE"
-        fi
-    fi
-
-    vnc_write_session_script "$display" "$res" "$depth" "$port" "$bind" \
-        "$web_port" "$web" "$session_bin" "$auth" || return "$EX_SERVICE"
-
-    log_info "starting VNC session: $session on $display port $port"
-    if ! service_launch "$VNC_PGID_FILE" "$VNC_LOG_FILE" "vnc" \
-        bash "$VNC_SESSION_SCRIPT"; then
-        return "$EX_SERVICE"
-    fi
-    if ! wait_port_ready "$port" 40; then
-        log_error "VNC did not open port $port"
-        service_tail_log "$VNC_LOG_FILE" 100
-        remote_vnc_stop || true
-        return "$EX_SERVICE"
-    fi
-
-    printf '\n============================================================\n'
-    printf ' %s desktop + VNC is running\n' "${session^^}"
-    printf '============================================================\n'
-    printf 'Display:       %s (%s, depth %s)\n' "$display" "$res" "$depth"
-    printf 'VNC port:      %s (bind %s)\n' "$port" "$bind"
-    printf 'Web port:      %s\n' "$web_port"
-    printf 'Authentication: %s\n' "$auth"
-    if [[ "$auth" == "password" ]]; then
-        printf 'Password:      %s\n' "$(cat "$VNC_PLAIN_PASSWORD_FILE")"
-    fi
-    if is_true "$web"; then
-        printf 'Browser URL:   %s\n' "$(preview_url "$web_port")"
-    else
-        printf 'Connect with a VNC client to %s:%s\n' "$bind" "$port"
-    fi
-    printf '============================================================\n'
+    vnc_common_start false "${1:-XFCE/Openbox desktop + VNC}"
 }
 
 remote_vnc_stop() {
-    if service_stop "$VNC_PGID_FILE" "vnc"; then
-        log_success "VNC session stopped"
-    else
-        return "$EX_SERVICE"
-    fi
+    vnc_common_stop
 }
 
 remote_vnc_status() {
-    local port web_port
-    port="$(cfg_get VNC_PORT)"
-    web_port="$(cfg_get PORT)"
-    service_status "$VNC_PGID_FILE" "vnc" || return 1
-    printf 'VNC port:      %s\n' "$port"
-    printf 'Web port:      %s\n' "$web_port"
-    printf 'Authentication: %s\n' "$(cfg_get VNC_AUTH)"
-    return 0
+    vnc_common_status false
 }
 
 remote_vnc_url() {
-    if is_true "$(cfg_get VNC_WEB)"; then
-        preview_url "$(cfg_get PORT)"
-    else
-        printf 'vnc://localhost:%s\n' "$(cfg_get VNC_PORT)"
-    fi
+    vnc_common_url false
 }
 
-# Non-destructive readiness checks for `remote test vnc`.
 remote_vnc_test() {
-    local rc=0 web_port vnc_port
-    remote_vnc_validate_config || rc=1
-    local -a needed=(Xvfb x11vnc ss)
-    if is_true "$(cfg_get VNC_WEB)"; then
-        needed+=(websockify)
-        [[ -d /usr/share/novnc ]] || {
-            log_error "noVNC web root missing: /usr/share/novnc"; rc=1; }
-    fi
-    require_commands "${needed[@]}" || rc=1
-    vnc_port="$(cfg_get VNC_PORT)"
-    web_port="$(cfg_get PORT)"
-    local p
-    for p in "$vnc_port" "$web_port"; do
-        if port_in_use "$p"; then
-            if [[ -s "$VNC_PGID_FILE" ]] \
-                && pgroup_matches "$(cat "$VNC_PGID_FILE")" vnc; then
-                log_info "port $p is held by the existing VNC session"
-            else
-                log_error "port $p is occupied by an unrelated process"
-                rc=1
-            fi
-        else
-            log_info "port $p is free"
-        fi
-    done
-    if [[ "$(cfg_get VNC_AUTH)" == "none" && "$(cfg_get VNC_BIND)" == "0.0.0.0" ]]; then
-        log_error "unauthenticated VNC on 0.0.0.0 is not allowed"
-        rc=1
-    fi
-    return "$rc"
+    vnc_common_test false
 }
+
+# Backward-compatible helpers used by password rotation and unit tests.
+vnc_ensure_password() { vnc_common_ensure_password; }
+vnc_write_session_script() { vnc_common_write_session_script "$@"; }

@@ -61,9 +61,9 @@ test_verification_policy() {
     local payload="$TEST_TMP/policy.deb" sum
     printf 'x' >"$payload"
     sum="$(sha256sum "$payload" | awk '{print $1}')"
-    CSD_CFG[CHECKSUM_POLICY]=auto
+    DESK_CFG[CHECKSUM_POLICY]=auto
     assert_true verify_download "$payload" "$sum" "" payload.deb payload
-    CSD_CFG[CHECKSUM_POLICY]=require
+    DESK_CFG[CHECKSUM_POLICY]=require
     assert_false verify_download "$payload" "" "" payload.deb payload
     assert_true verify_download "$payload" "$sum" "" payload.deb payload
 }

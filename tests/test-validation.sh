@@ -42,7 +42,7 @@ test_identifiers_hashes_repos() {
     assert_false validate_identifier 'bad;name'
     assert_true validate_sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
     assert_false validate_sha256 abc
-    assert_true validate_repo Mahdiware/cloudshell-desktop
+    assert_true validate_repo Mahdiware/desk
     assert_false validate_repo no-slash
 }
 

@@ -1,8 +1,8 @@
 # Contributing
 
-Thank you for helping improve Cloud Shell Desktop.
+Thank you for helping improve Desk.
 
-Repository: **https://github.com/Mahdiware/cloudshell-desktop**
+Repository: **https://github.com/Mahdiware/desk**
 Project author and maintainer: **Mohamed Abdifatah Jama (Mahdiware)**.
 
 ## Ground rules
@@ -46,9 +46,9 @@ ShellCheck 0.9+ and Bash 4.4+ are expected. See
 
 ## Reporting bugs
 
-Use the issue templates. Include `cloudshell-desktop doctor` output (redact
+Use the issue templates. Include `desk doctor` output (redact
 hostnames/tokens), the command you ran, expected vs actual behaviour, and the
-relevant part of `cloudshell-desktop logs`.
+relevant part of `desk logs`.
 
 ## License
 

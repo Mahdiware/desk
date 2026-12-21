@@ -1,7 +1,7 @@
 # Installation, updates and removal
 
 This document covers installing the **tool itself**. Installing a desktop and
-remote backend is a separate step performed by `cloudshell-desktop install`
+remote backend is a separate step performed by `desk install`
 (see [CONFIGURATION.md](CONFIGURATION.md) and the README quick start).
 
 ## Requirements
@@ -15,8 +15,8 @@ remote backend is a separate step performed by `cloudshell-desktop install`
 ## Method A — local checkout
 
 ```bash
-git clone https://github.com/Mahdiware/cloudshell-desktop.git
-cd cloudshell-desktop
+git clone https://github.com/Mahdiware/desk.git
+cd desk
 ./install.sh
 ```
 
@@ -27,7 +27,7 @@ the source tree is complete before copying.
 Options:
 
 ```
---prefix DIR      install directory (default: $XDG_DATA_HOME or ~/.local/share/cloudshell-desktop)
+--prefix DIR      install directory (default: $XDG_DATA_HOME or ~/.local/share/desk)
 --bin-dir DIR     executable link directory (default: ~/.local/bin)
 --no-link         do not create the executable link
 --update          replace an existing installation
@@ -37,13 +37,13 @@ Options:
 ## Method B — piped GitHub install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Mahdiware/cloudshell-desktop/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Mahdiware/desk/main/install.sh | bash
 ```
 
-The installer defaults to `Mahdiware/cloudshell-desktop`, so no configuration
-is required. Override `CSD_REPOSITORY` only when installing from a fork, or set
-`CSD_ARCHIVE_URL` to a full tarball URL. `CSD_REF` selects a branch or tag
-(default `main`). If you know the tarball hash, set `CSD_ARCHIVE_SHA256` to
+The installer defaults to `Mahdiware/desk`, so no configuration
+is required. Override `DESK_REPOSITORY` only when installing from a fork, or set
+`DESK_ARCHIVE_URL` to a full tarball URL. `DESK_REF` selects a branch or tag
+(default `main`). If you know the tarball hash, set `DESK_ARCHIVE_SHA256` to
 verify the download before extraction.
 
 For piped installs the installer: detects that there is no local source file,
@@ -54,10 +54,14 @@ then copies it into place.
 
 | Path | Purpose |
 |---|---|
-| `~/.local/share/cloudshell-desktop/` | project source |
-| `~/.local/bin/cloudshell-desktop` | symlink to `bin/cloudshell-desktop` |
-| `~/.config/cloudshell-desktop/` | user config and package manifests (preserved) |
-| `~/.local/state/cloudshell-desktop/` | logs, PID files, generated passwords (preserved) |
+| `~/.local/share/desk/` | project source |
+| `~/.local/bin/desk` | symlink to `bin/desk` |
+| `~/.config/desk/` | user config and package manifests (preserved) |
+| `~/.local/state/desk/` | logs, PID files, generated passwords (preserved) |
+
+If a previous installation used the old project name, its PATH link is updated
+to point at `bin/desk` and its configuration and state are imported on the
+first `desk` invocation. See [MIGRATION.md](MIGRATION.md).
 
 Nothing is installed into `/usr/local` unless you explicitly choose that
 prefix. Add `~/.local/bin` to `PATH` if it is not already there:
@@ -71,13 +75,13 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
 ```bash
 cd <checkout> && ./install.sh --update
 # or, once installed:
-cloudshell-desktop update
+desk update
 ```
 
 The existing config directory is copied to a temporary backup before the
 source tree is replaced and restored afterwards. Package manifests under
-`~/.config/cloudshell-desktop/packages/` survive updates. System packages
-installed by `cloudshell-desktop install` are not touched by an update.
+`~/.config/desk/packages/` survive updates. System packages
+installed by `desk install` are not touched by an update.
 
 If the install directory already exists and neither `--update` nor `--yes` is
 given, the installer prompts on a terminal and refuses in noninteractive use.
@@ -85,20 +89,20 @@ given, the installer prompts on a terminal and refuses in noninteractive use.
 ## Removal
 
 ```bash
-cloudshell-desktop uninstall          # preserves config and state
-cloudshell-desktop uninstall --purge-config
+desk uninstall          # preserves config and state
+desk uninstall --purge-config
 ```
 
 The uninstaller removes the source directory and the executable link **only
 when that link points inside the install directory**. By default it preserves
 configuration, state, logs and generated browser wrappers. `--purge-config`
-explicitly removes `~/.config/cloudshell-desktop` and
-`~/.local/state/cloudshell-desktop`; it never removes unrelated APT packages.
+explicitly removes `~/.config/desk` and `~/.local/state/desk`, together with
+their pre-rename equivalents; it never removes unrelated APT packages.
 
 ## Verifying an installation
 
 ```bash
-cloudshell-desktop version
-cloudshell-desktop doctor
-cloudshell-desktop help
+desk version
+desk doctor
+desk help
 ```

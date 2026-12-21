@@ -9,37 +9,55 @@
 
 # shellcheck shell=bash
 
-if [[ -n "${CSD_NETWORK_LOADED:-}" ]]; then return 0; fi
-CSD_NETWORK_LOADED=1
+if [[ -n "${DESK_NETWORK_LOADED:-}" ]]; then return 0; fi
+DESK_NETWORK_LOADED=1
 
-: "${CSD_SS:=ss}"
-CSD_PORT_CONFLICT_DETAIL=""
+: "${DESK_SS:=ss}"
+DESK_PORT_CONFLICT_DETAIL=""
 
 port_in_use() {
     local port="$1"
-    [[ -n "$("$CSD_SS" -H -ltn "sport = :$port" 2>/dev/null)" ]]
+    [[ -n "$("$DESK_SS" -H -ltn "sport = :$port" 2>/dev/null)" ]]
 }
 
 port_pids() {
     local port="$1"
-    "$CSD_SS" -H -ltnp "sport = :$port" 2>/dev/null \
+    "$DESK_SS" -H -ltnp "sport = :$port" 2>/dev/null \
         | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u
 }
 
 port_detail() {
     local port="$1"
-    "$CSD_SS" -ltnp "sport = :$port" 2>/dev/null || true
+    "$DESK_SS" -ltnp "sport = :$port" 2>/dev/null || true
 }
 
 # Generic TCP readiness probe (works for non-HTTP services such as VNC).
+# The ss check comes first so services bound only to ::1 are detected too.
 wait_port_ready() {
     local port="$1" tries="${2:-30}" i
     for (( i = 0; i < tries; i++ )); do
+        if port_in_use "$port"; then
+            return 0
+        fi
         if ( exec 3<>"/dev/tcp/127.0.0.1/$port" ) 2>/dev/null; then
             return 0
         fi
         sleep 1
     done
+    return 1
+}
+
+# True when PORT is listening and one of its owning PIDs belongs to PGID.
+# Ownership is checked with the same revalidated PGID that process.sh uses, so
+# a recycled PID can never make us claim a service is ours.
+port_held_by_pgid() {
+    local port="$1" pgid="$2" pid
+    [[ "$pgid" =~ ^[0-9]+$ ]] || return 1
+    port_in_use "$port" || return 1
+    while IFS= read -r pid; do
+        [[ -n "$pid" ]] || continue
+        [[ "$(pgid_of_pid "$pid")" == "$pgid" ]] && return 0
+    done < <(port_pids "$port")
     return 1
 }
 
@@ -65,7 +83,7 @@ preview_url() {
 # Return success when the port is free, or when it is already held by the
 # session identified by PGID_FILE and MATCH_PATTERN.
 port_available_for_session() {
-    local port="$1" pgid_file="$2" pattern="$3"
+    local port="$1" pgid_file="$2" pattern="$3" hint="${4:---port}"
     local pgid="" pid detail="" name
     port_in_use "$port" || return 0
     if [[ -s "$pgid_file" ]]; then
@@ -80,9 +98,9 @@ port_available_for_session() {
         detail+="  PID ${pid} (${name})"$'\n'
     done < <(port_pids "$port")
     [[ -n "$detail" ]] || detail="  (owner could not be identified)"$'\n'
-    CSD_PORT_CONFLICT_DETAIL="port $port is already in use by unrelated process(es):"$'\n'"${detail}"
-    CSD_PORT_CONFLICT_DETAIL+="$(port_detail "$port")"
+    DESK_PORT_CONFLICT_DETAIL="port $port is already in use by unrelated process(es):"$'\n'"${detail}"
+    DESK_PORT_CONFLICT_DETAIL+="$(port_detail "$port")"
     log_error "port $port is occupied by a process this tool does not own"
-    log_error "refusing to kill it. Stop it yourself or choose another port (--port)."
+    log_error "refusing to kill it. Stop it yourself or choose another port ($hint)."
     return 1
 }

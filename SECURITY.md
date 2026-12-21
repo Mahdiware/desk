@@ -1,6 +1,6 @@
 # Security Policy
 
-Repository: **https://github.com/Mahdiware/cloudshell-desktop**
+Repository: **https://github.com/Mahdiware/desk**
 
 Maintainer: **Mohamed Abdifatah Jama (Mahdiware)**
 

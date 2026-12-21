@@ -20,7 +20,7 @@ desktop_openbox_packages() {
         curl ca-certificates
         pulseaudio pulseaudio-utils
         greybird-gtk-theme
-        iproute2 xdg-utils python3
+        iproute2 xdg-utils python3 python3-xlib
     )
     local -a extra=()
     local value
@@ -44,7 +44,7 @@ desktop_openbox_check() {
 }
 
 desktop_openbox_configure() {
-    local dir="$CSD_USER_HOME/.config/openbox" panel_line
+    local dir="$DESK_USER_HOME/.config/openbox" panel_line
     mkdir -p "$dir"
     if is_true "$(cfg_get OPENBOX_PANEL)"; then
         if command -v tint2 >/dev/null 2>&1; then
@@ -56,7 +56,7 @@ desktop_openbox_configure() {
         panel_line='# panel disabled by OPENBOX_PANEL=false'
     fi
 
-    python3 - "$CSD_ROOT/templates/desktop/openbox-autostart.in" \
+    python3 - "$DESK_ROOT/templates/desktop/openbox-autostart.in" \
         "$dir/autostart" "$panel_line" <<'PY'
 import sys
 template, dest, panel_line = sys.argv[1:]

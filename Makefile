@@ -1,8 +1,8 @@
-# Cloud Shell Desktop - development tasks
+# Desk - development tasks
 # Copyright (c) 2026 Mohamed Abdifatah Jama (Mahdiware) - MIT
 
 SHELL := /bin/bash
-SCRIPTS := install.sh uninstall.sh cloudshell-desktop.sh bin/cloudshell-desktop \
+SCRIPTS := install.sh uninstall.sh bin/desk \
 	$(wildcard lib/*.sh) $(wildcard modules/*/*.sh) $(wildcard tests/*.sh)
 
 .PHONY: help check lint test syntax install uninstall clean
