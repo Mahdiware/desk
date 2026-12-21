@@ -116,7 +116,13 @@ test_security_audit_runs() {
 
 test_provider_test_helpers() {
     cfg_load
+    local bindir="$TEST_TMP/fake-desktop-bin" saved_path="$PATH"
+    mkdir -p "$bindir"
+    printf '#!/usr/bin/env bash\nexit 0\n' >"$bindir/xfce4-session"
+    chmod 0755 "$bindir/xfce4-session"
+    PATH="$bindir:$PATH"
     assert_true desktop_test_one xfce
+    PATH="$saved_path"
     cfg_set PORT 6188
     cfg_set VNC_PORT 6189
     if command -v x11vnc >/dev/null 2>&1 && command -v websockify >/dev/null 2>&1 \

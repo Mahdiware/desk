@@ -154,6 +154,7 @@ app_sandbox_available() {
     if command -v unshare >/dev/null 2>&1; then
         unshare --user --map-root-user true >/dev/null 2>&1 && return 0
         unshare --user true >/dev/null 2>&1 && return 0
+        return 1
     fi
     local value
     value="$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null || true)"
