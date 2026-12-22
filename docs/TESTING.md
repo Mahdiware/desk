@@ -36,6 +36,7 @@ make test
 | `test-privilege.sh` | root/direct, sudo-n, interactive sudo and unavailable modes; APT goes through the privilege abstraction; ordinary work never elevates |
 | `test-github.sh` | authoritative repository slug/API path, no placeholder references, API success/404/403/network/invalid-JSON handling |
 | `test-vnc-modes.sh` | VNC-only and noVNC port semantics, session script generation and resolution handling |
+| `test-vnc-clipboard.sh` | clipboard config, generated session script, x11vnc version gate, capability/conflict detection, doctor output, `CUT_BUFFER0` stale-write (TOCTOU) guard via `tests/clipboard-toctou.py`, and a live Xvfb + x11vnc RFB clipboard integration run (skipped when its tools are unavailable) |
 | `test-scroll-normalizer.sh` | wheel-burst helper defaults and normalisation behaviour |
 | `test-migration.sh` | import of pre-rename config/state, conflict handling and legacy environment aliases |
 
@@ -74,6 +75,12 @@ them up.
   effects (for example `selkies_env_args` and the generated VNC script).
 - Live desktop and backend integration runs are manual; they are never folded
   into the unit suite and never run against the user's config.
+- The exception is `test-vnc-clipboard.sh`: it starts a real Xvfb + x11vnc
+  session on an isolated display and `DESK_USER_HOME`, drives it with the
+  simulated RFB client in `tests/rfb_clipboard_client.py`, and skips cleanly
+  when Xvfb, x11vnc, xclip, openssl, python3-xlib or a desktop session are
+  missing. It never touches the real user configuration and it does not claim
+  TigerVNC Viewer coverage.
 
 ## CI
 

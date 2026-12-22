@@ -105,6 +105,81 @@ Both listeners are verified with `ss` and their owning process group before
 startup reports success. `status` re-checks them on every call and refuses to
 report "Running" for a port that is not actually held by the session.
 
+### Clipboard synchronization
+
+Text clipboard exchange works in both directions over the RFB protocol
+(`ClientCutText` / `ServerCutText`): copy on the laptop and paste in XFCE, or
+copy in XFCE and paste on the laptop. `VNC_CLIPBOARD` (default `true`) controls
+this; `false` restores the legacy x11vnc selection behavior.
+
+**Why it used to be unreliable.** With x11vnc 0.9.x all four causes were
+server-side:
+
+1. x11vnc delays creating `selwin`, the X11 window it uses to own selections,
+   for 8-45 seconds after a viewer connects (`guess_dm_gone`). Until it exists,
+   `ClientCutText` from the viewer is stored in memory but x11vnc never takes
+   X11 ownership, so the desktop keeps pasting its previous clipboard.
+2. It suppresses the first `ServerCutText` for 15 seconds after each connect
+   (`sel_waittime`), then sends `CUT_BUFFER0` (often empty) rather than the
+   current `CLIPBOARD`.
+3. By default it watches *and sets* both `PRIMARY` and `CLIPBOARD`. A text
+   selection in XFCE, or a stale `PRIMARY` owner, can therefore overwrite the
+   clipboard the viewer knows about.
+4. On reconnect it only forwards a selection when it *changes*, so a viewer
+   that reconnects keeps whatever it had before.
+
+**What Desk does now.** The x11vnc session is started with
+`X11VNC_AVOID_WINDOWS=never` (no display manager can kill it, so `selwin` is
+created immediately) and `-noprimary -nosetprimary` (`CLIPBOARD` only). A small
+helper, `lib/vnc-clipboard.py`, watches the x11vnc log with inotify and, each
+time a viewer finishes its handshake (`client_set_net`), reads the current
+`CLIPBOARD` selection and writes it to the root window's `CUT_BUFFER0`.
+x11vnc forwards that change as `ServerCutText` immediately, so the viewer gets
+the latest value on connect and reconnect. The helper makes no network
+listener, never takes `CLIPBOARD` ownership, and does not touch `PRIMARY`. It
+runs inside the VNC session process group (pid in
+`~/.local/state/desk/vnc-clipboard.pid`, log in `vnc-clipboard.log`) and is
+stopped with the session.
+
+Before writing `CUT_BUFFER0`, the helper re-checks the `CLIPBOARD` owner: if a
+new copy landed while it was reading (for example the viewer's own
+`ClientCutText`), the value it read may already be stale, so it retries with the
+fresh value instead of clobbering the newer clipboard.
+
+**Limits.** These come from x11vnc and X11, not from Desk:
+
+- x11vnc truncates cut text at `PROP_MAX` (256 KiB), so larger selections are
+  only partially transferred;
+- X11 string selections are NUL-terminated in x11vnc's exchange, so binary data
+  containing NUL bytes is truncated at the first NUL;
+- an empty remote `CLIPBOARD` is not pushed to the viewer (the viewer keeps its
+  own clipboard), and after a failed or empty read x11vnc's own 15-second
+  initial send may still forward the previous `CUT_BUFFER0` value.
+
+**Viewer-side requirements.** Clipboard transfer must be enabled in the
+viewer. TigerVNC Viewer exposes separate "send clipboard to server" and
+"accept clipboard from server" options in its input/clipboard settings; both
+must be on. RealVNC Viewer has equivalent clipboard options in its preferences
+(Expert settings). For noVNC, the browser grants clipboard access only in a
+secure context (HTTPS or localhost) and the noVNC clipboard panel must be used
+once to grant permission; some browsers require a user gesture or window
+focus, so browser clipboard support is inherently less reliable than a native
+viewer. Desk cannot bypass browser permissions.
+
+**What has been verified.** Bidirectional exchange, multiple consecutive
+updates, empty clipboard, `PRIMARY` isolation, reconnect and desktop restart
+are covered by `tests/test-vnc-clipboard.sh` against real Xvfb + x11vnc using a
+simulated RFB client (`tests/rfb_clipboard_client.py`) that speaks the same
+legacy cut-text messages as a viewer. This has *not* been exercised with
+TigerVNC Viewer in this repository; the viewer settings above come from its
+documentation.
+
+`desk doctor` reports the x11vnc version and capabilities, the available X11
+clipboard mechanisms, whether the display is accessible, conflicting clipboard
+owners, whether `selwin` exists and whether the announcer is running, with an
+action for each failure. `desk status` reports clipboard readiness for a live
+session.
+
 ### Vertical scrolling
 
 **Root cause.** x11vnc does not duplicate wheel events. A minimal RFB client

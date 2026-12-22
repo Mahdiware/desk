@@ -129,7 +129,7 @@ validate_config_value() {
         VNC_AUTH)
             case "$value" in password|none) return 0 ;; *) return 1 ;; esac
             ;;
-        VNC_WEB)
+        VNC_WEB|VNC_CLIPBOARD)
             case "$value" in true|false) return 0 ;; *) return 1 ;; esac
             ;;
         SCROLL_INTERVAL_MS)

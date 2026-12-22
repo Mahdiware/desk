@@ -25,6 +25,7 @@ Every operation runs as the invoking user; elevation is requested only for APT.
 - Desktop environments: XFCE and Openbox, installable individually or together.
 - Remote backends: Selkies (WebRTC), raw VNC, and VNC with a noVNC browser
   frontend. Each has its own validated configuration and process lifecycle.
+  VNC modes synchronize the text clipboard in both directions.
 - User-space session management with process groups, stale-PID checks and
   graceful shutdown. A port owned by an unrelated process is reported, never
   killed.
@@ -162,8 +163,11 @@ interfaces is refused. Selecting `--remote vnc` sets `VNC_WEB=false`, and
 listener behind.
 
 Port conflicts are reported with the owning PIDs. Desk does not terminate a
-process it did not start. Details, including vertical scrolling in VNC modes,
-are in [docs/REMOTE-ACCESS.md](docs/REMOTE-ACCESS.md).
+process it did not start. VNC clipboard synchronization is on by default
+(`VNC_CLIPBOARD=true`) and exchanges the `CLIPBOARD` selection in both
+directions; viewer-side clipboard options still have to be enabled. Details,
+including vertical scrolling in VNC modes, are in
+[docs/REMOTE-ACCESS.md](docs/REMOTE-ACCESS.md).
 
 ## Applications and packages
 

@@ -21,6 +21,9 @@ readonly VNC_LOG_FILE="$DESK_STATE_DIR/vnc.log"
 readonly VNC_PASSWORD_FILE="$DESK_STATE_DIR/vnc-password"
 readonly VNC_PLAIN_PASSWORD_FILE="$DESK_STATE_DIR/vnc-password.txt"
 readonly VNC_SESSION_SCRIPT="$DESK_STATE_DIR/vnc-session.sh"
+readonly VNC_CLIPBOARD_PID_FILE="$DESK_STATE_DIR/vnc-clipboard.pid"
+readonly VNC_CLIPBOARD_LOG_FILE="$DESK_STATE_DIR/vnc-clipboard.log"
+readonly VNC_CLIPBOARD_HELPER="$DESK_ROOT/lib/vnc-clipboard.py"
 
 # Print the human-readable remote mode for a boolean web flag.
 vnc_common_mode_label() {
@@ -29,6 +32,83 @@ vnc_common_mode_label() {
     else
         printf 'VNC'
     fi
+}
+
+# True when native VNC clipboard synchronization is enabled.
+vnc_common_clipboard_enabled() {
+    is_true "$(cfg_get VNC_CLIPBOARD)"
+}
+
+# Verify that the installed x11vnc and Python bindings support the native
+# CLIPBOARD-only selection exchange used by Desk.
+vnc_common_clipboard_supported() {
+    command -v python3 >/dev/null 2>&1 || return 1
+    python3 -c 'import Xlib' >/dev/null 2>&1 || return 1
+    [[ -f "$VNC_CLIPBOARD_HELPER" ]] || return 1
+    command -v x11vnc >/dev/null 2>&1 || return 1
+    local help
+    help="$(x11vnc -help 2>&1 || true)"
+    [[ "$help" == *"-noprimary"* && "$help" == *"-nosetprimary"* \
+        && "$help" == *"X11VNC_AVOID_WINDOWS"* ]]
+}
+
+# Print conflicting clipboard managers and duplicate selection owners, one per
+# line. Desk itself never starts a clipboard manager; x11vnc owns CLIPBOARD on
+# behalf of connected VNC viewers.
+vnc_common_clipboard_conflicts() {
+    local display args cmd token i count=0
+    local -a managers=(xfce4-clipman clipit parcellite copyq klipper diodon gpaste-daemon)
+    display="$(cfg_get VNC_DISPLAY)"
+    while IFS= read -r args; do
+        [[ -n "$args" ]] || continue
+        # shellcheck disable=SC2086  # word splitting is intentional for argv
+        set -- $args
+        cmd="${1##*/}"
+        # Also inspect argv[1] so wrapper scripts (e.g. `bash <manager>`) match.
+        for token in "$cmd" "${2:-}"; do
+            token="${token##*/}"
+            for i in "${managers[@]}"; do
+                [[ "$token" == "$i" ]] && printf 'clipboard manager: %s\n' "$i"
+            done
+        done
+        if [[ "$cmd" == "xclip" || "$cmd" == "xsel" ]] \
+            && [[ "$args" == *"-selection clipboard"* || "$args" == *"-clipboard"* \
+                  || "$args" == *" -b "* || "$args" == *" -b" ]]; then
+            printf 'external CLIPBOARD owner: %s\n' "$cmd"
+        fi
+        if [[ "$cmd" == "x11vnc" ]] \
+            && [[ "$args" == *"-display $display "* || "$args" == *"-display $display" ]]; then
+            count=$(( count + 1 ))
+        fi
+    done < <(ps -eo args= 2>/dev/null)
+    if (( count > 1 )); then
+        printf 'duplicate x11vnc on %s (%d processes)\n' "$display" "$count"
+    fi
+    return 0
+}
+
+# True when the x11vnc selection window (selwin) exists and, if enabled, the
+# clipboard announcement helper is alive in the VNC process group.
+vnc_common_clipboard_ready() {
+    local pgid="" pid
+    grep -q 'created selwin:' "$VNC_LOG_FILE" 2>/dev/null || return 1
+    if vnc_common_clipboard_enabled; then
+        pgid="$(read_pgid "$VNC_PGID_FILE")" || return 1
+        pid="$(tr -d '[:space:]' <"$VNC_CLIPBOARD_PID_FILE" 2>/dev/null || true)"
+        [[ "$pid" =~ ^[0-9]+$ ]] || return 1
+        [[ "$(pgid_of_pid "$pid")" == "$pgid" ]] || return 1
+        ps -p "$pid" -o args= 2>/dev/null | grep -q 'vnc-clipboard.py' || return 1
+    fi
+    return 0
+}
+
+vnc_common_wait_clipboard_ready() {
+    local i
+    for (( i = 0; i < 40; i++ )); do
+        vnc_common_clipboard_ready && return 0
+        sleep 0.25
+    done
+    return 1
 }
 
 # Validate the shared configuration. WEB=1 requires distinct raw VNC and web
@@ -103,19 +183,24 @@ vnc_common_ensure_password() {
 vnc_common_write_session_script() {
     local display="$1" res="$2" depth="$3" vnc_port="$4" bind="$5"
     local web_port="$6" web="$7" session_bin="$8" auth="$9"
+    local clipboard="${10:-}"
     local display_number="${display#:}"
     local scroll_interval normalizer
     display_number="${display_number%%.*}"
     scroll_interval="$(cfg_get SCROLL_INTERVAL_MS)"
     normalizer="$DESK_ROOT/lib/wheel-normalizer.py"
+    [[ -n "$clipboard" ]] || clipboard="$(cfg_get VNC_CLIPBOARD)"
 
     python3 - "$VNC_SESSION_SCRIPT" "$display" "$display_number" "$res" "$depth" \
         "$vnc_port" "$bind" "$web_port" "$web" "$session_bin" "$auth" \
-        "$VNC_PASSWORD_FILE" "$scroll_interval" "$normalizer" <<'PY'
+        "$VNC_PASSWORD_FILE" "$scroll_interval" "$normalizer" "$clipboard" \
+        "$VNC_LOG_FILE" "$VNC_CLIPBOARD_HELPER" "$VNC_CLIPBOARD_LOG_FILE" \
+        "$VNC_CLIPBOARD_PID_FILE" <<'PY'
 import shlex
 import sys
 (path, display, number, res, depth, vnc_port, bind, web_port, web,
- session_bin, auth, password_file, scroll_interval, normalizer) = sys.argv[1:]
+ session_bin, auth, password_file, scroll_interval, normalizer, clipboard,
+ vnc_log, clip_helper, clip_log, clip_pid_file) = sys.argv[1:]
 
 lines = [
     "#!/usr/bin/env bash",
@@ -161,8 +246,34 @@ else:
 if auth == "password":
     # -rfbauth reads the obfuscated file written by `x11vnc -storepasswd`.
     vnc += ["-rfbauth", shlex.quote(password_file)]
-lines.append(" ".join(vnc) + " &")
+if clipboard == "true":
+    # CLIPBOARD-only native RFB cut text. PRIMARY is never polled or set so
+    # selecting text in XFCE cannot overwrite the VNC clipboard with stale
+    # values, and ClientCutText never leaves PRIMARY owned by x11vnc.
+    vnc += ["-noprimary", "-nosetprimary"]
+vnc_cmd = " ".join(vnc)
+if clipboard == "true":
+    # Without this, x11vnc delays creating selwin (its X11 selection window)
+    # for 8-45 seconds after a client connects; during that window it cannot
+    # own CLIPBOARD or answer XConvertSelection, so pasted text stays stale.
+    # Xvfb has no display manager killing init clients, so skipping the delay
+    # is safe here and makes clipboard integration ready before VNC opens.
+    vnc_cmd = "X11VNC_AVOID_WINDOWS=never " + vnc_cmd
+lines.append(vnc_cmd + " &")
 lines.append("vnc_pid=$!")
+if clipboard == "true":
+    # Event-driven (inotify) announcement of the current X11 CLIPBOARD via
+    # CUT_BUFFER0 whenever a viewer connects. x11vnc forwards CUT_BUFFER0 as
+    # ServerCutText immediately, avoiding its 15s initial-send delay and
+    # refreshing unchanged values on reconnect. Its log is separate from the
+    # x11vnc log it watches so it can never trigger a feedback loop.
+    lines += [
+        "python3 %s %s %s >%s 2>&1 &" % (
+            shlex.quote(clip_helper), shlex.quote(vnc_log),
+            shlex.quote(display), shlex.quote(clip_log)),
+        "clip_pid=$!",
+        "( umask 077; printf '%%s\\n' \"$clip_pid\" >%s )" % shlex.quote(clip_pid_file),
+    ]
 if web == "true":
     # websockify forwards to the VNC port on loopback. It never rebinds VNC
     # itself and is only generated for the VNC + noVNC backend.
@@ -171,7 +282,7 @@ if web == "true":
     )
     lines.append("web_pid=$!")
 lines += [
-    "trap 'kill $xvfb_pid $desktop_pid $vnc_pid ${web_pid:-} ${wheel_pid:-} ${dbus_pid:-} 2>/dev/null || true' EXIT",
+    "trap 'kill $xvfb_pid $desktop_pid $vnc_pid ${web_pid:-} ${wheel_pid:-} ${clip_pid:-} ${dbus_pid:-} 2>/dev/null || true' EXIT",
     "wait",
 ]
 with open(path, "w", encoding="utf-8") as fh:
@@ -246,6 +357,21 @@ vnc_common_start() {
 
     vnc_common_validate_config "$web" || return $?
     require_commands Xvfb x11vnc ss || return "$EX_PLATFORM"
+    local clipboard
+    clipboard="$(cfg_get VNC_CLIPBOARD)"
+    if is_true "$clipboard"; then
+        if ! vnc_common_clipboard_supported; then
+            log_error "VNC clipboard integration requires x11vnc >= 0.9 with -noprimary/-nosetprimary and python3-xlib"
+            log_error "install python3-xlib or set VNC_CLIPBOARD=false for legacy selection behavior"
+            return "$EX_PLATFORM"
+        fi
+        local conflict
+        conflict="$(vnc_common_clipboard_conflicts | head -1 || true)"
+        if [[ -n "$conflict" ]]; then
+            log_warn "conflicting clipboard owner detected: $conflict"
+            log_warn "disable other clipboard managers to prevent stale clipboard contents"
+        fi
+    fi
     local scroll_interval
     scroll_interval="$(cfg_get SCROLL_INTERVAL_MS)"
     if (( 10#$scroll_interval > 0 )); then
@@ -289,7 +415,13 @@ vnc_common_start() {
     fi
 
     vnc_common_write_session_script "$display" "$res" "$depth" "$port" "$bind" \
-        "$web_port" "$web" "$session_bin" "$auth" || return "$EX_SERVICE"
+        "$web_port" "$web" "$session_bin" "$auth" "$clipboard" || return "$EX_SERVICE"
+    # Start each session with clean clipboard readiness state. Readiness is
+    # derived from this session's log, never from a previous one.
+    private_dir "$DESK_STATE_DIR"
+    : >"$VNC_LOG_FILE"
+    : >"$VNC_CLIPBOARD_LOG_FILE"
+    rm -f "$VNC_CLIPBOARD_PID_FILE"
 
     log_info "starting $label session: $session on $display, VNC port $port"
     if ! service_launch "$VNC_PGID_FILE" "$VNC_LOG_FILE" "vnc" \
@@ -331,6 +463,13 @@ vnc_common_start() {
         vnc_common_stop || true
         return "$EX_SERVICE"
     fi
+    if is_true "$clipboard" && ! vnc_common_wait_clipboard_ready; then
+        log_error "VNC clipboard integration did not become ready"
+        log_error "expected 'created selwin:' in $VNC_LOG_FILE and an active vnc-clipboard.py helper"
+        service_tail_log "$VNC_CLIPBOARD_LOG_FILE" 20
+        vnc_common_stop || true
+        return "$EX_SERVICE"
+    fi
 
     printf '\n============================================================\n'
     printf ' %s is running\n' "$label"
@@ -346,6 +485,8 @@ vnc_common_start() {
     printf 'Display:        %s\n' "$display"
     printf 'Resolution:     %s\n' "$res"
     printf 'Authentication: %s\n' "$auth"
+    printf 'Clipboard:      %s\n' \
+        "$(if is_true "$clipboard"; then printf 'Enabled (native VNC CLIPBOARD exchange)'; else printf 'Disabled (legacy x11vnc selections)'; fi)"
     if [[ "$auth" == "password" ]]; then
         printf 'Password:       %s\n' "$(cat "$VNC_PLAIN_PASSWORD_FILE")"
     fi
@@ -360,6 +501,7 @@ vnc_common_start() {
 
 vnc_common_stop() {
     if service_stop "$VNC_PGID_FILE" "vnc"; then
+        rm -f "$VNC_CLIPBOARD_PID_FILE"
         log_success "VNC session stopped"
     else
         return "$EX_SERVICE"
@@ -414,6 +556,13 @@ vnc_common_status() {
         printf 'Resolution:     %s (configured; active could not be verified)\n' "$res"
     fi
     printf 'Authentication: %s\n' "$auth"
+    if is_true "$(cfg_get VNC_CLIPBOARD)"; then
+        printf 'Clipboard:      %s\n' \
+            "$(vnc_common_clipboard_ready && printf 'Ready (CLIPBOARD exchange + connect announcement)' \
+                || printf 'Not ready (check %s and %s)' "$VNC_LOG_FILE" "$VNC_CLIPBOARD_LOG_FILE")"
+    else
+        printf 'Clipboard:      Disabled (VNC_CLIPBOARD=false)\n'
+    fi
     printf 'OpenCode:       %s\n' "$(app_installed_label opencode)"
     return 0
 }
@@ -458,6 +607,23 @@ vnc_common_test() {
     if [[ "$(cfg_get VNC_AUTH)" == "none" && "$(cfg_get VNC_BIND)" == "0.0.0.0" ]]; then
         log_error "unauthenticated VNC on 0.0.0.0 is not allowed"
         rc=1
+    fi
+    if is_true "$(cfg_get VNC_CLIPBOARD)"; then
+        if vnc_common_clipboard_supported; then
+            log_info "VNC clipboard integration is supported (CLIPBOARD-only x11vnc + connect announcement)"
+        else
+            log_error "VNC clipboard integration is unavailable (requires x11vnc 0.9.x and python3-xlib)"
+            rc=1
+        fi
+        local conflicts conflict
+        conflicts="$(vnc_common_clipboard_conflicts)"
+        if [[ -n "$conflicts" ]]; then
+            while IFS= read -r conflict; do
+                [[ -n "$conflict" ]] && log_warn "clipboard conflict: $conflict"
+            done <<<"$conflicts"
+        fi
+    else
+        log_info "VNC clipboard integration is disabled (VNC_CLIPBOARD=false)"
     fi
     return "$rc"
 }

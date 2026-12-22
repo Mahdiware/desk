@@ -43,6 +43,7 @@ CLI flag  >  user config file  >  preset  >  built-in default
 | `VNC_BIND` | `127.0.0.1` | VNC listen address |
 | `VNC_AUTH` | `password` | `password` or `none` |
 | `VNC_WEB` | `false` | Serve noVNC via websockify on `PORT`; forced `true` by `--remote novnc` and `false` by `--remote vnc` |
+| `VNC_CLIPBOARD` | `true` | Bidirectional text clipboard over VNC (`CLIPBOARD` only, native RFB cut text, connect announcement). `false` restores legacy x11vnc selection handling |
 | `SCROLL_INTERVAL_MS` | `0` | Experimental wheel-burst coalescing window (0-250 ms); `0` (default) disables it |
 | `APPLICATIONS` | `chrome,opencode` | Applications installed/configured |
 | `THEME` | `greybird-dark` | Theme provider; empty disables theming |

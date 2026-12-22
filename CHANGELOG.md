@@ -29,6 +29,25 @@ semantic versioning.
   user directories with `--purge-config`.
 - `desk resolution WxH`, distinct `vnc` and `novnc` backends, and
   `docs/MIGRATION.md`.
+- Reliable bidirectional VNC clipboard exchange (`VNC_CLIPBOARD`, default
+  `true`): x11vnc runs `CLIPBOARD`-only with `X11VNC_AVOID_WINDOWS=never`, and
+  `lib/vnc-clipboard.py` announces the current `CLIPBOARD` via `CUT_BUFFER0`
+  when a viewer connects, so reconnects receive the latest value instead of a
+  stale one.
+- `desk doctor` and `desk status` report clipboard capabilities, X11 display
+  access, conflicting clipboard owners, x11vnc selection-window readiness and
+  the announcer process.
+
+### Fixed
+
+- VNC clipboard no longer stays stale: x11vnc's delayed selection window, its
+  15-second initial suppression and the `PRIMARY`/`CLIPBOARD` conflation are
+  avoided, and `PRIMARY` changes no longer overwrite the VNC clipboard.
+- The clipboard announcer no longer writes a value to `CUT_BUFFER0` if
+  `CLIPBOARD` changed owner while it was reading (a copy racing with the
+  connect announcement). It retries with the fresh value, and it now
+  distinguishes an empty selection from an owner that never answered.
+  `tests/clipboard-toctou.py` is the regression test.
 
 ### Removed
 

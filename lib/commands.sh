@@ -125,6 +125,8 @@ cmd_logs() {
     service_tail_log "$DESK_STATE_DIR/selkies.log" 80
     printf '\n%s\n' "--- VNC session log: $DESK_STATE_DIR/vnc.log ---"
     service_tail_log "$DESK_STATE_DIR/vnc.log" 80
+    printf '\n%s\n' "--- VNC clipboard helper log: $DESK_STATE_DIR/vnc-clipboard.log ---"
+    service_tail_log "$DESK_STATE_DIR/vnc-clipboard.log" 40
 }
 
 cmd_version() {
